@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 登入 / 註冊頁共用的外框：左邊（手機版在上方）是形象圖，右邊放表單（default slot）
 import LayoutHeader from '@/layouts/LayoutHeader.vue'
 </script>
 

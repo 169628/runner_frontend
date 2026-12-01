@@ -1,7 +1,9 @@
 <script setup lang="ts">
+// 來源中文對照
 import { SOURCE_LABEL } from '@/config/constants'
 import type { EventSource } from '@/types'
 
+// 後台活動來源標籤：排程爬取用藍紫色，其他（手動新增、手動爬取）用灰色
 defineProps<{ source: EventSource }>()
 </script>
 

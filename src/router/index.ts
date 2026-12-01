@@ -4,6 +4,7 @@ import { useUserStore } from '@/stores/user'
 
 const router = createRouter({
   history: createWebHistory(),
+  // 按瀏覽器上一頁時回到原本的捲動位置，其他情況捲回頂端
   scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
   routes: [
     { path: '/', redirect: '/events' },
@@ -52,42 +53,65 @@ const router = createRouter({
       ],
     },
 
+    // 以上都沒對到 → 404
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/pages/public/NotFound.vue') },
   ],
 })
+
+/**
+ * 依角色決定「首頁」：管理員進後台總覽，一般會員進活動探索
+ */
+export function homeOf(role: string) {
+  if (role === 'ADMIN') return { name: 'admin-dashboard' }
+  return { name: 'events' }
+}
 
 // 權限守衛：巡邏 meta.requiredRole（父路由的 meta 會合併到子路由）
 router.beforeEach(async (to) => {
   const store = useUserStore()
   const user = await store.ensureChecked()
+
+  // to.matched 是「從最外層到這一頁」的所有路由，找出第一個有設定 requiredRole 的
   const requiredRole = to.matched.map((r) => r.meta.requiredRole).find(Boolean)
 
+  // 1. 沒登入：需要權限的頁面導去登入頁，並記下原本要去哪（登入後導回來）
   if (!user) {
-    return requiredRole ? { name: 'login', query: { redirect: to.fullPath } } : true
+    if (requiredRole) return { name: 'login', query: { redirect: to.fullPath } }
+    return true
   }
+
+  // 2. 臨時密碼登入：改完密碼之前，哪裡都不能去
   if (user.mustChangePassword && to.name !== 'force-change-password') {
     return { name: 'force-change-password' }
   }
+
+  // 3. 已經不需要改密碼的人，不該再進強制改密碼頁
   if (!user.mustChangePassword && to.name === 'force-change-password') {
     return homeOf(user.role)
   }
+
+  // 4. 已登入者不該看到登入 / 註冊頁
   if (to.meta.guestOnly) return homeOf(user.role)
+
+  // 5. 一般會員不能進後台
   if (requiredRole === 'ADMIN' && user.role !== 'ADMIN') return { name: 'events' }
+
   return true
 })
 
+// 換頁後更新瀏覽器分頁標題
 router.afterEach((to) => {
   document.title = to.meta.title ? `${to.meta.title}｜Pacer` : 'Pacer'
 })
 
-export function homeOf(role: string) {
-  return role === 'ADMIN' ? { name: 'admin-dashboard' } : { name: 'events' }
-}
-
+// 任何 API 回 401（token 失效）時：清掉登入狀態，導回登入頁
 setUnauthorizedHandler(() => {
   useUserStore().clear()
+
   const current = router.currentRoute.value
-  if (current.name !== 'login') router.push({ name: 'login', query: { redirect: current.fullPath } })
+  if (current.name !== 'login') {
+    router.push({ name: 'login', query: { redirect: current.fullPath } })
+  }
 })
 
 export default router

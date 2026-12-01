@@ -2,40 +2,68 @@
 // 內容取自設計稿 pacer.pen；「今天」固定為設計稿的時間點，讓報名標籤等狀態與設計稿一致。
 import type { AdminEventDetail, CrawlLog, User } from '@/types'
 
+/** 假資料的「今天」 */
 export const MOCK_NOW = '2026-10-17T08:12:00+08:00'
 
+/** 測試帳號共用的密碼 */
 export const DEMO_PASSWORD = 'pacer1234'
 
-const img = (name: string) => `/images/${name}.jpg`
+/** 封面圖片路徑：public/images/xxx.jpg */
+function img(name: string) {
+  return `/images/${name}.jpg`
+}
 
-export interface MockUser extends User {
+/**
+ * 假資料庫裡的使用者
+ * 比 API 回傳的 User 多了 id、登入方式、Google 綁定資訊與密碼欄位；
+ * 回傳給前端時由 adapter.ts 的 toPublicUser() 轉成後端規格的 User
+ */
+export interface MockUser {
+  id: number
+  nickname: string
+  email: string
+  role: User['role']
+  /** PASSWORD：帳密註冊；GOOGLE：Google 帳號（沒有密碼） */
+  authProvider: 'PASSWORD' | 'GOOGLE'
+  google: { linked: boolean; email: string | null; needsReauth: boolean }
+  mustChangePassword: boolean
+  createdAt: string
   password: string | null
+  /** 管理員產生的臨時密碼 */
   tempPassword: string | null
 }
 
-const u = (
+/**
+ * 建立一筆使用者資料
+ * 預設：一般帳密註冊、未綁定 Google、密碼為 DEMO_PASSWORD；不同的地方用 extra 覆蓋
+ */
+function u(
   id: number,
   nickname: string,
   email: string,
   role: User['role'],
   createdAt: string,
   extra: Partial<MockUser> = {},
-): MockUser => ({
-  id,
-  nickname,
-  email,
-  role,
-  authProvider: 'PASSWORD',
-  google: { linked: false, email: null, needsReauth: false },
-  mustChangePassword: false,
-  createdAt: `${createdAt}T09:00:00+08:00`,
-  password: DEMO_PASSWORD,
-  tempPassword: null,
-  ...extra,
-})
+): MockUser {
+  return {
+    id,
+    nickname,
+    email,
+    role,
+    authProvider: 'PASSWORD',
+    google: { linked: false, email: null, needsReauth: false },
+    mustChangePassword: false,
+    createdAt: `${createdAt}T09:00:00+08:00`,
+    password: DEMO_PASSWORD,
+    tempPassword: null,
+    ...extra,
+  }
+}
 
+// 以 Google 帳號註冊的會員沒有密碼
 const googleUser = { authProvider: 'GOOGLE' as const, password: null }
 
+// 測試帳號見 README；登入頁下方也有一鍵帶入
 export const users: MockUser[] = [
   u(1, '林管理', 'admin@pacer.tw', 'ADMIN', '2026-06-01'),
   u(2, '皮皮', 'pipi@pacer.tw', 'ADMIN', '2026-06-01'),
@@ -57,14 +85,28 @@ export const users: MockUser[] = [
   }),
 ]
 
-const ev = (e: Omit<AdminEventDetail, 'sourceName' | 'submittedAt' | 'publishedAt' | 'updatedBy'> & Partial<AdminEventDetail>): AdminEventDetail => ({
-  sourceName: e.source === 'MANUAL' ? null : '運動筆記',
-  submittedAt: e.source === 'MANUAL' ? null : e.updatedAt,
-  publishedAt: e.status === 'PUBLISHED' || e.status === 'CLOSED' ? e.updatedAt : null,
-  updatedBy: e.source === 'MANUAL' ? '林管理' : null,
-  ...e,
-})
+type EventSeed = Omit<AdminEventDetail, 'sourceName' | 'submittedAt' | 'publishedAt' | 'updatedBy'> & Partial<AdminEventDetail>
 
+/**
+ * 建立一筆活動資料，依來源與狀態自動補上這幾個欄位（有傳的話以傳入的為準）：
+ * 1. 手動新增：沒有來源網站、沒有送審時間，更新者是管理員
+ * 2. 爬取來的：來源網站為運動筆記，送審時間 = 更新時間
+ * 3. 已發布或已下架的才有發布時間
+ */
+function ev(e: EventSeed): AdminEventDetail {
+  const isManual = e.source === 'MANUAL'
+  const wasPublished = e.status === 'PUBLISHED' || e.status === 'CLOSED'
+
+  return {
+    sourceName: isManual ? null : '運動筆記',
+    submittedAt: isManual ? null : e.updatedAt,
+    publishedAt: wasPublished ? e.updatedAt : null,
+    updatedBy: isManual ? '林管理' : null,
+    ...e,
+  }
+}
+
+// 活動：涵蓋待審核、已發布、已棄用、已下架各種狀態
 export const events: AdminEventDetail[] = [
   ev({
     id: 128,
@@ -406,6 +448,7 @@ export const events: AdminEventDetail[] = [
   }),
 ]
 
+// 後台總覽的爬取紀錄（新的在前）
 export const crawlLogs: CrawlLog[] = [
   { id: 55, startedAt: '2026-10-09T15:40:00+08:00', trigger: 'MANUAL', operator: '林管理', status: 'FAILED', fetchedCount: 0, submittedCount: 0, failureReason: '連線逾時，未抓取任何活動' },
   { id: 54, startedAt: '2026-10-09T14:22:00+08:00', trigger: 'MANUAL', operator: '林管理', status: 'SUCCESS', fetchedCount: 2, submittedCount: 2, failureReason: null },

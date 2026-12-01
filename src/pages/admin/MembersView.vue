@@ -1,15 +1,23 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+// icon
 import { Check, ChevronDown, Copy, KeyRound, Lock, Search } from 'lucide-vue-next'
+// 自製元件
 import AdminPageHeader from '@/components/AdminPageHeader.vue'
 import GoogleIcon from '@/components/GoogleIcon.vue'
 import Pagination from '@/components/Pagination.vue'
 import { ApiError, createTempPassword, getUsers, updateUserRole } from '@/api'
+// 日期格式化
 import { formatDate } from '@/utils/formatDateTime'
+// 自製提示框
 import { swalHandler } from '@/utils/swalHandler'
 import type { AdminUserListMeta, AdminUserRow, Role } from '@/types'
 
 const PAGE_SIZE = 8
+
+// ---------- 篩選條件與列表 ----------
+
+// 空字串代表「全部」
 const role = ref<Role | ''>('')
 const keyword = ref('')
 const page = ref(1)
@@ -17,60 +25,117 @@ const list = ref<AdminUserRow[]>([])
 const meta = ref<AdminUserListMeta | null>(null)
 
 async function load() {
-  const result = await getUsers({ role: role.value || undefined, keyword: keyword.value || undefined, page: page.value, pageSize: PAGE_SIZE })
+  // 空字串改成 undefined，axios 就不會把這個參數帶上去
+  const result = await getUsers({
+    role: role.value || undefined,
+    keyword: keyword.value || undefined,
+    page: page.value,
+    pageSize: PAGE_SIZE,
+  })
   list.value = result.list
   meta.value = result.meta
 }
 
+// 條件改變：等 200ms 沒有再變動才查詢（debounce），避免打關鍵字時每個字都打一次 API
 let timer: ReturnType<typeof setTimeout>
+
 watch([role, keyword], () => {
   clearTimeout(timer)
-  timer = setTimeout(() => (page.value === 1 ? load() : (page.value = 1)), 200)
+  timer = setTimeout(() => {
+    // 回到第 1 頁；本來就在第 1 頁的話 watch(page) 不會觸發，要自己呼叫 load()
+    if (page.value === 1) {
+      load()
+    } else {
+      page.value = 1
+    }
+  }, 200)
 })
+
 watch(page, load)
+
+// 進入頁面先載入第一次
 load()
 
-const tabs = computed(() => [
-  { value: '' as const, label: '全部', count: meta.value?.roleCounts.ALL },
-  { value: 'USER' as const, label: 'USER', count: meta.value?.roleCounts.USER },
-  { value: 'ADMIN' as const, label: 'ADMIN', count: meta.value?.roleCounts.ADMIN },
-])
-const rangeText = computed(() => {
-  if (!meta.value?.total) return '共 0 筆'
-  const from = (meta.value.page - 1) * meta.value.pageSize + 1
-  return `顯示 ${from}–${from + list.value.length - 1}，共 ${meta.value.total.toLocaleString()} 筆`
+/** 角色頁籤，附上人數 */
+const tabs = computed(() => {
+  const counts = meta.value?.roleCounts
+  return [
+    { value: '' as const, label: '全部', count: counts?.ALL },
+    { value: 'USER' as const, label: 'USER', count: counts?.USER },
+    { value: 'ADMIN' as const, label: 'ADMIN', count: counts?.ADMIN },
+  ]
 })
 
-const AVATAR_TONES = ['bg-accent-soft text-accent', 'bg-sleep-soft text-sleep-ink', 'bg-warn-soft text-warn-ink', 'bg-heart-soft text-heart-ink']
-const avatarTone = (id: number) => AVATAR_TONES[id % AVATAR_TONES.length]
+/** 表格下方的筆數說明，例如「顯示 1–8，共 1,024 筆」 */
+const rangeText = computed(() => {
+  if (!meta.value?.total) return '共 0 筆'
 
-// 彈出層（角色選單 / 臨時密碼）
+  // 這一頁第一筆是全部的第幾筆
+  const from = (meta.value.page - 1) * meta.value.pageSize + 1
+  const to = from + list.value.length - 1
+
+  return `顯示 ${from}–${to}，共 ${meta.value.total.toLocaleString()} 筆`
+})
+
+// 頭像底色：依會員 id 輪流使用四種顏色，同一個人每次看到的顏色都一樣
+const AVATAR_TONES = ['bg-accent-soft text-accent', 'bg-sleep-soft text-sleep-ink', 'bg-warn-soft text-warn-ink', 'bg-heart-soft text-heart-ink']
+
+function avatarTone(id: number) {
+  return AVATAR_TONES[id % AVATAR_TONES.length]
+}
+
+// ---------- 彈出層（角色選單 / 臨時密碼） ----------
+
+/** 目前打開角色選單的是哪位會員（id），null 代表都沒打開 */
 const roleMenuFor = ref<number | null>(null)
+/** 剛產生的臨時密碼，有值時在該會員那一列顯示 */
 const tempResult = ref<{ userId: number; nickname: string; tempPassword: string } | null>(null)
 const copied = ref(false)
 
-const closePopovers = () => {
+function closePopovers() {
   roleMenuFor.value = null
   tempResult.value = null
 }
-const onDocClick = (e: MouseEvent) => {
-  if (!(e.target as HTMLElement).closest('[data-popover]')) closePopovers()
-}
-onMounted(() => document.addEventListener('click', onDocClick))
-onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 
+/** 點擊角色按鈕：同一個人再點一次就收起來，並關掉臨時密碼的彈出層 */
+function toggleRoleMenu(userId: number) {
+  roleMenuFor.value = roleMenuFor.value === userId ? null : userId
+  tempResult.value = null
+}
+
+/** 點擊彈出層以外的地方就關閉（彈出層外框有 data-popover 屬性） */
+function onDocClick(e: MouseEvent) {
+  const clickedInside = (e.target as HTMLElement).closest('[data-popover]')
+  if (!clickedInside) closePopovers()
+}
+
+onMounted(() => {
+  document.addEventListener('click', onDocClick)
+})
+
+// 離開頁面要移除監聽，否則在其他頁面點擊也會觸發
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocClick)
+})
+
+// 角色選單的選項與說明
 const ROLE_OPTIONS: { value: Role; desc: string }[] = [
   { value: 'USER', desc: '一般會員：瀏覽活動與推薦路線' },
   { value: 'ADMIN', desc: '管理員：可進入管理後台' },
 ]
 
+// ---------- 操作 ----------
+
 async function changeRole(user: AdminUserRow, next: Role) {
   roleMenuFor.value = null
+  // 選了原本的角色，不用打 API
   if (user.role === next) return
+
   try {
     await updateUserRole(user.id, next)
     user.role = next
     swalHandler.success(`已將 ${user.nickname} 變更為 ${next}`)
+    // 重新載入，頁籤上的人數才會更新
     load()
   } catch (err) {
     swalHandler.error(err instanceof ApiError ? err.message : '變更失敗')
@@ -79,8 +144,14 @@ async function changeRole(user: AdminUserRow, next: Role) {
 
 async function resetPassword(user: AdminUserRow) {
   closePopovers()
-  const ok = await swalHandler.confirm(`為 ${user.nickname} 產生臨時密碼？`, '原密碼與所有裝置的登入狀態將立即失效。', '產生臨時密碼')
-  if (!ok) return
+
+  const confirmed = await swalHandler.confirm(
+    `為 ${user.nickname} 產生臨時密碼？`,
+    '原密碼與所有裝置的登入狀態將立即失效。',
+    '產生臨時密碼',
+  )
+  if (!confirmed) return
+
   try {
     tempResult.value = await createTempPassword(user.id)
     copied.value = false
@@ -89,8 +160,10 @@ async function resetPassword(user: AdminUserRow) {
   }
 }
 
+/** 複製臨時密碼到剪貼簿，按鈕會變成「已複製」 */
 async function copyTemp() {
   if (!tempResult.value) return
+
   await navigator.clipboard.writeText(tempResult.value.tempPassword)
   copied.value = true
 }
@@ -149,7 +222,7 @@ async function copyTemp() {
                 type="button"
                 class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-display text-xs font-semibold"
                 :class="user.role === 'ADMIN' ? 'bg-sleep-soft text-sleep-ink' : 'bg-surface-2 text-ink-2'"
-                @click="roleMenuFor = roleMenuFor === user.id ? null : user.id; tempResult = null"
+                @click="toggleRoleMenu(user.id)"
               >
                 {{ user.role }} <ChevronDown class="size-3.5" />
               </button>

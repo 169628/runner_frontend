@@ -1,16 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+// icon
 import { Activity, ArrowRight, Flame, Footprints, Info, Link, Lock, MapPin, Medal, Timer, TrendingUp, Trophy } from 'lucide-vue-next'
+// 自製圖表元件與狀態標籤
 import BaseChart from '@/components/BaseChart.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { ApiError, getHealthAnalysis } from '@/api'
+// 跑量長條圖的 ECharts 設定
 import { weeklyMileageBarOption } from '@/chart/weeklyMileageBar'
 import { useUserStore } from '@/stores/user'
+// 日期、配速格式化
 import { formatDateTime, formatPace, formatShortDateTime } from '@/utils/formatDateTime'
 import type { HealthAnalysis, HealthRange } from '@/types'
 
 const store = useUserStore()
 
+// 右上角的統計區間切換
 const RANGES: { value: HealthRange; label: string }[] = [
   { value: '4W', label: '4 週' },
   { value: '8W', label: '8 週' },
@@ -21,17 +26,22 @@ const RANGES: { value: HealthRange; label: string }[] = [
 
 const range = ref<HealthRange>('8W')
 const data = ref<HealthAnalysis | null>(null)
+/** 沒綁定 Google（或 Google 授權失效）時顯示引導綁定的畫面 */
 const notLinked = ref(!store.googleLinked)
 const loading = ref(false)
 
+// 切換區間就重新取得資料；immediate: true 讓進入頁面時先載入一次
 watch(
   range,
   async (value) => {
+    // 沒綁定 Google 就不必打 API，一定會失敗
     if (!store.googleLinked) return
+
     loading.value = true
     try {
       data.value = await getHealthAnalysis(value)
     } catch (err) {
+      // GOOGLE_ 開頭的錯誤（例如 GOOGLE_NOT_LINKED、Google 授權過期）都當作沒綁定處理
       if (err instanceof ApiError && err.code.startsWith('GOOGLE_')) notLinked.value = true
     } finally {
       loading.value = false
@@ -40,26 +50,39 @@ watch(
   { immediate: true },
 )
 
-const rangeLabel = computed(() => RANGES.find((r) => r.value === range.value)!.label)
-const chartOption = computed(() => (data.value ? weeklyMileageBarOption(data.value.weeklyMileage.weeks) : {}))
+/** 目前區間的中文，例如「8 週」 */
+const rangeLabel = computed(() => {
+  const current = RANGES.find((r) => r.value === range.value)
+  return current!.label
+})
 
+/** 跑量長條圖的設定，資料還沒回來時給空物件 */
+const chartOption = computed(() => {
+  if (!data.value) return {}
+  return weeklyMileageBarOption(data.value.weeklyMileage.weeks)
+})
+
+/** 「今日活動」的四張數據卡 */
 const kpis = computed(() => {
-  const t = data.value?.today
-  if (!t) return []
+  const today = data.value?.today
+  if (!today) return []
+
   return [
-    { label: '今日累積步數', value: t.steps.toLocaleString(), unit: '步', note: '手機或穿戴裝置計步', icon: Footprints },
-    { label: '移動總距離', value: t.distanceKm.toFixed(2), unit: 'km', note: '手機 GPS 或穿戴裝置步長累計', icon: MapPin },
-    { label: '活動消耗熱量', value: String(t.caloriesKcal), unit: 'kcal', note: '依體重、步頻與活動強度估算', icon: Flame },
-    { label: '活躍時間', value: String(t.activeMinutes), unit: '分鐘', note: '快走、慢跑等高 / 中強度活動', icon: Timer },
+    { label: '今日累積步數', value: today.steps.toLocaleString(), unit: '步', note: '手機或穿戴裝置計步', icon: Footprints },
+    { label: '移動總距離', value: today.distanceKm.toFixed(2), unit: 'km', note: '手機 GPS 或穿戴裝置步長累計', icon: MapPin },
+    { label: '活動消耗熱量', value: String(today.caloriesKcal), unit: 'kcal', note: '依體重、步頻與活動強度估算', icon: Flame },
+    { label: '活躍時間', value: String(today.activeMinutes), unit: '分鐘', note: '快走、慢跑等高 / 中強度活動', icon: Timer },
   ]
 })
 
+// 成就種類 → 圖示與底色（沒列到的成就在 template 中用預設的獎盃樣式）
 const ACHIEVEMENT_STYLE: Record<string, { icon: typeof Trophy; box: string }> = {
   MAX_DAILY_STEPS: { icon: Trophy, box: 'bg-warn-soft text-warn' },
   STREAK_DAYS: { icon: Flame, box: 'bg-heart-soft text-heart' },
   TOTAL_DISTANCE: { icon: Medal, box: 'bg-accent-soft text-accent' },
 }
 
+// 未綁定畫面右側「綁定後你可以看到」的功能介紹
 const unboundFeatures = [
   { icon: TrendingUp, box: 'bg-accent-soft text-accent', title: '過去 8 週跑量趨勢', desc: '看出每週跑量變化與減量恢復週' },
   { icon: Footprints, box: 'bg-heart-soft text-heart', title: '今日活動與行動建議', desc: '步數、距離、熱量，以及今天建議跑多少' },

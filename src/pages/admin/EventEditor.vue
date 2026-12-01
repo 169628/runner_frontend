@@ -1,100 +1,208 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+// icon
 import { Ban, Calendar, Check, CircleAlert, ClipboardCheck, EyeOff, Globe, ImagePlus, Landmark, Link2, MapPin, Save, Send, X } from 'lucide-vue-next'
+// 自製元件
 import AdminPageHeader from '@/components/AdminPageHeader.vue'
 import EventStatusBadge from '@/components/EventStatusBadge.vue'
 import SelectBox from '@/components/SelectBox.vue'
 import { ApiError, createEvent, getAdminEvent, updateEvent, updateEventStatus } from '@/api'
+// 分類、縣市、來源的中文對照
 import { CATEGORY_LABEL, COUNTIES, COUNTY_DISTRICTS, SOURCE_LABEL } from '@/config/constants'
+// 日期格式化
 import { formatDotDateTime } from '@/utils/formatDateTime'
+// 自製提示框
 import { swalHandler } from '@/utils/swalHandler'
+// 自製格式審查
 import { isValidHttpsUrl } from '@/utils/validators'
-import type { AdminEventDetail, AdminEventPayload, EventCategory } from '@/types'
+import type { AdminEventDetail, AdminEventPayload, Division, EventCategory } from '@/types'
 
+/**
+ * 新增 / 編輯活動共用這一頁：
+ * 1. /admin/events/new：沒有 id，是新增
+ * 2. /admin/events/:id/edit：有 id，依活動狀態顯示不同的右側操作區（審核、下架、儲存）
+ */
 const route = useRoute()
 const router = useRouter()
 
 const id = computed(() => (route.params.id ? String(route.params.id) : null))
 const event = ref<AdminEventDetail | null>(null)
+/** 正在進行的操作，用來停用按鈕、顯示「儲存中…」；空字串代表沒有在處理 */
 const busy = ref<'' | 'save' | 'publish' | 'reject' | 'close'>('')
 const errors = ref<Record<string, string>>({})
 
-const emptyForm = (): AdminEventPayload => ({
-  name: '',
-  category: '' as EventCategory,
-  county: '',
-  district: '',
-  venue: '',
-  organizer: '',
-  eventDate: '',
-  registrationStart: '',
-  registrationEnd: '',
-  registrationUrl: '',
-  description: '',
-  coverUrl: '',
-  divisions: [{ name: '', distanceKm: 0, startTime: '', feeNtd: 0 }],
-})
+/** 空白的組別 */
+function emptyDivision(): Division {
+  return { name: '', distanceKm: 0, startTime: '', feeNtd: 0 }
+}
+
+/** 空白表單（用函式回傳，每次都是新物件，避免共用到同一個陣列） */
+function emptyForm(): AdminEventPayload {
+  return {
+    name: '',
+    category: '' as EventCategory, // 還沒選分類，先用空字串
+    county: '',
+    district: '',
+    venue: '',
+    organizer: '',
+    eventDate: '',
+    registrationStart: '',
+    registrationEnd: '',
+    registrationUrl: '',
+    description: '',
+    coverUrl: '',
+    divisions: [emptyDivision()],
+  }
+}
+
 const form = reactive<AdminEventPayload>(emptyForm())
 
+/** 把後端的活動資料填進表單（只取表單需要的欄位） */
+function fillForm(e: AdminEventDetail) {
+  Object.assign(form, {
+    name: e.name,
+    category: e.category,
+    county: e.county,
+    district: e.district,
+    venue: e.venue,
+    organizer: e.organizer,
+    eventDate: e.eventDate,
+    registrationStart: e.registrationStart,
+    registrationEnd: e.registrationEnd,
+    registrationUrl: e.registrationUrl,
+    description: e.description,
+    coverUrl: e.coverUrl,
+    // 組別要複製一份，避免表單直接改到 event.value 裡的資料
+    divisions: e.divisions.map((d) => ({ ...d })),
+  })
+}
+
+// 網址上的 id 改變（例如從編輯頁按「新增活動」）就重新載入表單
 watch(
   id,
   async (value) => {
     errors.value = {}
+
+    // 新增：清空表單
     if (!value) {
       event.value = null
       Object.assign(form, emptyForm())
       return
     }
+
+    // 編輯：載入活動資料
     event.value = await getAdminEvent(value)
-    const { name, category, county, district, venue, organizer, eventDate, registrationStart, registrationEnd, registrationUrl, description, coverUrl, divisions } = event.value
-    Object.assign(form, { name, category, county, district, venue, organizer, eventDate, registrationStart, registrationEnd, registrationUrl, description, coverUrl, divisions: divisions.map((d) => ({ ...d })) })
+    fillForm(event.value)
   },
   { immediate: true },
 )
 
-const mode = computed(() => (!id.value ? 'new' : event.value?.status ?? 'loading'))
-const title = computed(() => (mode.value === 'new' ? '新增活動' : event.value?.name ?? ''))
+/** 頁面模式：'new' 新增；編輯時是活動的狀態（PENDING、PUBLISHED…）；資料還沒回來是 'loading' */
+const mode = computed(() => {
+  if (!id.value) return 'new'
+  return event.value?.status ?? 'loading'
+})
+
+const title = computed(() => {
+  if (mode.value === 'new') return '新增活動'
+  return event.value?.name ?? ''
+})
+
+// ---------- 下拉選單選項 ----------
 
 const categoryOptions = (Object.keys(CATEGORY_LABEL) as EventCategory[]).map((v) => ({ value: v, label: CATEGORY_LABEL[v] }))
 const countyOptions = COUNTIES.map((c) => ({ value: c, label: c }))
-const districtOptions = computed(() => (COUNTY_DISTRICTS[form.county] ?? []).map((d) => ({ value: d, label: d })))
-watch(() => form.county, (county) => {
-  if (form.district && !COUNTY_DISTRICTS[county]?.includes(form.district)) form.district = ''
+
+/** 鄉鎮區選項依目前選的縣市變動 */
+const districtOptions = computed(() => {
+  const districts = COUNTY_DISTRICTS[form.county] ?? []
+  return districts.map((d) => ({ value: d, label: d }))
 })
 
-const addDivision = () => form.divisions.push({ name: '', distanceKm: 0, startTime: '', feeNtd: 0 })
-const removeDivision = (i: number) => form.divisions.splice(i, 1)
+// 換了縣市，原本選的鄉鎮區不屬於新縣市的話就清掉
+watch(
+  () => form.county,
+  (county) => {
+    const stillValid = COUNTY_DISTRICTS[county]?.includes(form.district)
+    if (form.district && !stillValid) form.district = ''
+  },
+)
+
+// 三個日期欄位（template 用 v-for 產生）
+const DATE_FIELDS = [
+  { key: 'eventDate', label: '活動日期 *' },
+  { key: 'registrationStart', label: '報名開始' },
+  { key: 'registrationEnd', label: '報名截止' },
+] as const
+
+// ---------- 組別 ----------
+
+function addDivision() {
+  form.divisions.push(emptyDivision())
+}
+
+function removeDivision(i: number) {
+  form.divisions.splice(i, 1)
+}
+
+// ---------- 封面圖片 ----------
 
 // 封面：mock 模式直接用本機預覽；串接後端時改為 getCoverUploadUrl → PUT 到 S3 → 填入 fileUrl
 const fileInput = ref<HTMLInputElement>()
+const MAX_COVER_SIZE = 5 * 1024 * 1024 // 5MB
+
 function onCoverChange(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   if (!file) return
-  if (file.size > 5 * 1024 * 1024) return swalHandler.error('圖片需小於 5MB')
+
+  if (file.size > MAX_COVER_SIZE) {
+    swalHandler.error('圖片需小於 5MB')
+    return
+  }
+  // 產生一個指向本機檔案的暫時網址，可以直接當 <img> 的 src 預覽
   form.coverUrl = URL.createObjectURL(file)
 }
 
+// ---------- 驗證與送出 ----------
+
 function validate() {
+  // 以 next 暫時接收驗證錯誤的訊息，每次進來都是新的物件，就不會留著上一輪的錯誤
   const next: Record<string, string> = {}
   if (!form.name.trim()) next.name = '請輸入活動名稱'
   if (!form.category) next.category = '請選擇分類'
   if (!form.county) next.county = '請選擇縣市'
   if (!form.district) next.district = '請選擇鄉鎮區'
   if (!form.eventDate) next.eventDate = '請選擇活動日期'
-  if (form.registrationStart && form.registrationEnd && form.registrationStart > form.registrationEnd) next.registrationEnd = '報名截止需晚於報名開始'
-  if (form.registrationEnd && form.eventDate && form.registrationEnd > form.eventDate) next.registrationEnd = '報名截止需早於活動日期'
+
+  // 日期格式是 YYYY-MM-DD，可以直接用字串比大小
+  const { registrationStart, registrationEnd, eventDate } = form
+  if (registrationStart && registrationEnd && registrationStart > registrationEnd) {
+    next.registrationEnd = '報名截止需晚於報名開始'
+  }
+  if (registrationEnd && eventDate && registrationEnd > eventDate) {
+    next.registrationEnd = '報名截止需早於活動日期'
+  }
+
   if (!isValidHttpsUrl(form.registrationUrl)) next.registrationUrl = '請輸入以 https:// 開頭的有效網址'
+
   errors.value = next
-  return Object.keys(next).length === 0
+  return Object.keys(next).length === 0 // 都沒有錯誤會回傳 true
 }
 
-const payload = (): AdminEventPayload => ({
-  ...form,
-  name: form.name.trim(),
-  divisions: form.divisions.filter((d) => d.name.trim()).map((d) => ({ ...d, distanceKm: Number(d.distanceKm), feeNtd: Number(d.feeNtd) })),
-})
+/** 整理要送給後端的資料：去掉沒填名稱的組別，數字欄位轉成 number */
+function payload(): AdminEventPayload {
+  const divisions = form.divisions
+    .filter((d) => d.name.trim())
+    .map((d) => ({ ...d, distanceKm: Number(d.distanceKm), feeNtd: Number(d.feeNtd) }))
 
+  return { ...form, name: form.name.trim(), divisions }
+}
+
+/**
+ * 執行一個操作的共用流程：標記 busy → 執行 → 錯誤處理 → 清除 busy
+ * 後端回傳欄位錯誤就顯示在欄位下方；沒有欄位錯誤才跳提示
+ */
 async function run(action: typeof busy.value, task: () => Promise<void>) {
   busy.value = action
   try {
@@ -102,35 +210,53 @@ async function run(action: typeof busy.value, task: () => Promise<void>) {
   } catch (err) {
     if (err instanceof ApiError) {
       errors.value = err.fields
-      if (!Object.keys(err.fields).length) swalHandler.error(err.message)
+      const hasFieldErrors = Object.keys(err.fields).length > 0
+      if (!hasFieldErrors) swalHandler.error(err.message)
     }
   } finally {
     busy.value = ''
   }
 }
 
-const backToList = () => router.push({ name: 'admin-events' })
+function backToList() {
+  router.push({ name: 'admin-events' })
+}
 
-const create = () => validate() && run('save', async () => {
-  await createEvent(payload())
-  swalHandler.success('活動已建立並發布')
-  backToList()
-})
+/** 新增：手動新增的活動會直接發布 */
+function create() {
+  if (!validate()) return
+  run('save', async () => {
+    await createEvent(payload())
+    swalHandler.success('活動已建立並發布')
+    backToList()
+  })
+}
 
-const save = () => validate() && run('save', async () => {
-  event.value = await updateEvent(id.value!, payload())
-  swalHandler.success('已儲存變更')
-})
+/** 儲存變更（留在這一頁） */
+function save() {
+  if (!validate()) return
+  run('save', async () => {
+    event.value = await updateEvent(id.value!, payload())
+    swalHandler.success('已儲存變更')
+  })
+}
 
-const publish = () => validate() && run('publish', async () => {
-  await updateEvent(id.value!, payload())
-  await updateEventStatus(id.value!, 'PUBLISHED')
-  swalHandler.success('已通過並發布')
-  backToList()
-})
+/** 審核通過：先存下管理員修改的內容，再改成已發布 */
+function publish() {
+  if (!validate()) return
+  run('publish', async () => {
+    await updateEvent(id.value!, payload())
+    await updateEventStatus(id.value!, 'PUBLISHED')
+    swalHandler.success('已通過並發布')
+    backToList()
+  })
+}
 
+/** 審核不通過（棄用） */
 async function reject() {
-  if (!(await swalHandler.confirm('確定要棄用這個活動嗎？', '棄用後不會出現在前台，且無法再發布。', '棄用'))) return
+  const confirmed = await swalHandler.confirm('確定要棄用這個活動嗎？', '棄用後不會出現在前台，且無法再發布。', '棄用')
+  if (!confirmed) return
+
   run('reject', async () => {
     await updateEventStatus(id.value!, 'REJECTED')
     swalHandler.success('已棄用')
@@ -138,8 +264,11 @@ async function reject() {
   })
 }
 
+/** 下架已發布的活動 */
 async function closeEvent() {
-  if (!(await swalHandler.confirm('確定要下架這個活動嗎？', '下架後前台活動列表將不再顯示此活動。', '下架'))) return
+  const confirmed = await swalHandler.confirm('確定要下架這個活動嗎？', '下架後前台活動列表將不再顯示此活動。', '下架')
+  if (!confirmed) return
+
   run('close', async () => {
     await updateEventStatus(id.value!, 'CLOSED')
     swalHandler.success('已下架')
@@ -147,10 +276,13 @@ async function closeEvent() {
   })
 }
 
+/** 來源文字，爬取來的會附上來源網站，例如「排程爬取（運動筆記）」 */
 const sourceText = computed(() => {
   const e = event.value
   if (!e) return ''
-  return e.sourceName ? `${SOURCE_LABEL[e.source]}（${e.sourceName}）` : SOURCE_LABEL[e.source]
+
+  const label = SOURCE_LABEL[e.source]
+  return e.sourceName ? `${label}（${e.sourceName}）` : label
 })
 </script>
 
@@ -208,13 +340,7 @@ const sourceText = computed(() => {
       </div>
 
       <div class="mt-6 grid gap-4 md:grid-cols-3">
-        <div
-          v-for="f in [
-            { key: 'eventDate', label: '活動日期 *' },
-            { key: 'registrationStart', label: '報名開始' },
-            { key: 'registrationEnd', label: '報名截止' },
-          ] as const" :key="f.key"
-        >
+        <div v-for="f in DATE_FIELDS" :key="f.key">
           <label class="field-label">{{ f.label }}</label>
           <label class="input-box h-11 text-sm" :class="{ 'is-error': errors[f.key] }">
             <Calendar class="size-4 shrink-0 text-ink-2" /><input v-model="form[f.key]" type="date" />

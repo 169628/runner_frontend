@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+// icon
 import { Activity, ArrowRight, Calendar, Check, Lock, MapPin } from 'lucide-vue-next'
+// 自製元件
 import GoogleIcon from './GoogleIcon.vue'
 import SelectBox from './SelectBox.vue'
+// 分類、縣市、距離的中文對照
 import { CATEGORY_LABEL, COUNTIES, DISTANCE_LABEL } from '@/config/constants'
 import type { DistanceBucket, EventCategory } from '@/types'
 
+/** 篩選條件（由父層用 v-model 傳入） */
 export interface EventFilterState {
   categories: EventCategory[]
   county: string
@@ -15,8 +19,10 @@ export interface EventFilterState {
 }
 
 const props = defineProps<{
+  /** 各分類的活動筆數（顯示在分類旁），還沒載入時是 null */
   categoryCounts: Record<EventCategory, number> | null
   googleLinked: boolean
+  /** 正在依訓練能力推薦中 */
   recommending?: boolean
   /** 手機版篩選面板：分類改用膠囊按鈕 */
   compact?: boolean
@@ -24,17 +30,42 @@ const props = defineProps<{
 const emit = defineEmits<{ recommend: [] }>()
 const filters = defineModel<EventFilterState>({ required: true })
 
+// 把對照表轉成 [值, 中文] 的陣列，方便 v-for
 const categories = Object.entries(CATEGORY_LABEL) as [EventCategory, string][]
 const distances = Object.entries(DISTANCE_LABEL) as [DistanceBucket, string][]
 const countyOptions = computed(() => COUNTIES.map((c) => ({ value: c, label: c })))
 
-const toggle = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value])
-const toggleCategory = (c: EventCategory) => (filters.value = { ...filters.value, categories: toggle(filters.value.categories, c) })
-const toggleDistance = (d: DistanceBucket) => (filters.value = { ...filters.value, distance: toggle(filters.value.distance, d) })
-const set = <K extends keyof EventFilterState>(key: K, value: EventFilterState[K]) =>
-  (filters.value = { ...filters.value, [key]: value })
+/**
+ * 切換陣列中的某個值：已經有就移除，沒有就加入
+ * 回傳新陣列（不直接改原本的陣列）
+ */
+function toggle<T>(list: T[], value: T): T[] {
+  if (list.includes(value)) {
+    return list.filter((v) => v !== value)
+  }
+  return [...list, value]
+}
 
-const count = (c: EventCategory) => props.categoryCounts?.[c] ?? 0
+/**
+ * 更新某一個篩選欄位
+ * 注意：要整個物件換掉（而不是直接改 filters.value.xxx），父層的 watch 才會觸發
+ */
+function set<K extends keyof EventFilterState>(key: K, value: EventFilterState[K]) {
+  filters.value = { ...filters.value, [key]: value }
+}
+
+function toggleCategory(c: EventCategory) {
+  set('categories', toggle(filters.value.categories, c))
+}
+
+function toggleDistance(d: DistanceBucket) {
+  set('distance', toggle(filters.value.distance, d))
+}
+
+/** 某分類的活動筆數，還沒載入時顯示 0 */
+function count(c: EventCategory) {
+  return props.categoryCounts?.[c] ?? 0
+}
 </script>
 
 <template>

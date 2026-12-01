@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+// icon
 import { ArrowLeft, ExternalLink } from 'lucide-vue-next'
+// 自製地圖元件
 import MapCanvas from '@/components/MapCanvas.vue'
 import { useRouteSearchStore } from '@/stores/routeSearch'
 
+// 路線詳情：後端沒有單筆路線的 API，資料從路線推薦頁存下來的搜尋結果中找
 const route = useRoute()
 const store = useRouteSearchStore()
 
 const data = computed(() => store.findRoute(String(route.params.routeId)))
+// 搜尋時的出發地點，顯示在返回連結上
 const origin = computed(() => store.result?.origin)
 </script>
 

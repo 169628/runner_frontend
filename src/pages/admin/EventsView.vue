@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+// icon
 import { CloudOff, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-vue-next'
+// 自製元件
 import AdminPageHeader from '@/components/AdminPageHeader.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import EventStatusBadge from '@/components/EventStatusBadge.vue'
@@ -9,21 +11,30 @@ import Pagination from '@/components/Pagination.vue'
 import PillSelect from '@/components/PillSelect.vue'
 import SourceTag from '@/components/SourceTag.vue'
 import { ApiError, deleteEvent, getAdminEvents, triggerCrawl, updateEventStatus } from '@/api'
+// 分類、縣市、來源、狀態的中文對照
 import { CATEGORY_LABEL, COUNTIES, SOURCE_LABEL, STATUS_LABEL } from '@/config/constants'
+// 日期格式化
 import { formatDate, formatDotDateTime, formatShortDateTime } from '@/utils/formatDateTime'
+// 自製提示框
 import { swalHandler } from '@/utils/swalHandler'
-import type { AdminEventListMeta, AdminEventRow, CrawlJob, EventCategory, EventSource, EventStatus } from '@/types'
+import { useUserStore } from '@/stores/user'
+import type { AdminEventListMeta, AdminEventRow, EventCategory, EventSource, EventStatus } from '@/types'
 
 const PAGE_SIZE = 8
 const route = useRoute()
 const router = useRouter()
 
+// ---------- 篩選條件（空字串代表「全部」） ----------
+
+// 狀態頁籤會同步到網址 ?status=，從總覽頁點「查看全部」可以直接帶入待審核
 const status = ref<EventStatus | ''>((route.query.status as EventStatus) ?? '')
 const keyword = ref('')
 const category = ref<EventCategory | ''>('')
 const county = ref('')
 const source = ref<EventSource | ''>('')
 const page = ref(1)
+
+// ---------- 列表資料 ----------
 
 const list = ref<AdminEventRow[]>([])
 const meta = ref<AdminEventListMeta | null>(null)
@@ -32,6 +43,7 @@ const loading = ref(false)
 async function load() {
   loading.value = true
   try {
+    // 空字串改成 undefined，axios 就不會把這個參數帶上去
     const result = await getAdminEvents({
       status: status.value || undefined,
       keyword: keyword.value || undefined,
@@ -48,41 +60,78 @@ async function load() {
   }
 }
 
+// 條件改變：等 200ms 沒有再變動才查詢（debounce），避免打關鍵字時每個字都打一次 API
 let timer: ReturnType<typeof setTimeout>
+
 watch([status, keyword, category, county, source], () => {
   clearTimeout(timer)
-  timer = setTimeout(() => (page.value === 1 ? load() : (page.value = 1)), 200)
+  timer = setTimeout(() => {
+    // 回到第 1 頁；本來就在第 1 頁的話 watch(page) 不會觸發，要自己呼叫 load()
+    if (page.value === 1) {
+      load()
+    } else {
+      page.value = 1
+    }
+  }, 200)
+
+  // 狀態頁籤同步到網址
   router.replace({ query: status.value ? { status: status.value } : {} })
 })
+
 watch(page, load)
+
+// 進入頁面先載入第一次
 load()
 
-const tabs = computed(() => [
-  { value: '' as const, label: '全部', count: meta.value?.statusCounts.ALL },
-  ...(Object.keys(STATUS_LABEL) as EventStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s], count: meta.value?.statusCounts[s] })),
-])
+// ---------- 頁籤與下拉選項 ----------
+
+/** 狀態頁籤：「全部」+ 每種狀態，附上筆數 */
+const tabs = computed(() => {
+  const counts = meta.value?.statusCounts
+  const statusTabs = (Object.keys(STATUS_LABEL) as EventStatus[]).map((s) => ({
+    value: s,
+    label: STATUS_LABEL[s],
+    count: counts?.[s],
+  }))
+
+  return [{ value: '' as const, label: '全部', count: counts?.ALL }, ...statusTabs]
+})
+
 const categoryOptions = (Object.keys(CATEGORY_LABEL) as EventCategory[]).map((v) => ({ value: v, label: CATEGORY_LABEL[v] }))
 const countyOptions = COUNTIES.map((c) => ({ value: c, label: c }))
 const sourceOptions = (Object.keys(SOURCE_LABEL) as EventSource[]).map((v) => ({ value: v, label: SOURCE_LABEL[v] }))
+
+/** 表格下方的筆數說明，例如「顯示 9–16，共 30 筆」 */
 const rangeText = computed(() => {
   if (!meta.value || !meta.value.total) return '共 0 筆'
+
+  // 這一頁第一筆是全部的第幾筆
   const from = (meta.value.page - 1) * meta.value.pageSize + 1
-  return `顯示 ${from}–${from + list.value.length - 1}，共 ${meta.value.total} 筆`
+  const to = from + list.value.length - 1
+
+  return `顯示 ${from}–${to}，共 ${meta.value.total} 筆`
 })
 
-// 下架
+// ---------- 下架 ----------
+
 async function close(row: AdminEventRow) {
-  if (!(await swalHandler.confirm(`確定要下架「${row.name}」？`, '下架後前台活動列表將不再顯示此活動。', '下架'))) return
+  const confirmed = await swalHandler.confirm(`確定要下架「${row.name}」？`, '下架後前台活動列表將不再顯示此活動。', '下架')
+  if (!confirmed) return
+
   await updateEventStatus(row.id, 'CLOSED')
   swalHandler.success('已下架')
   load()
 }
 
-// 刪除
+// ---------- 刪除 ----------
+
+/** 準備刪除的活動（有值時顯示確認彈窗） */
 const deleting = ref<AdminEventRow | null>(null)
 const deleteLoading = ref(false)
+
 async function confirmDelete() {
   if (!deleting.value) return
+
   deleteLoading.value = true
   try {
     await deleteEvent(deleting.value.id)
@@ -94,21 +143,40 @@ async function confirmDelete() {
   }
 }
 
-// 手動爬取
+// ---------- 手動爬取 ----------
+
+const userStore = useUserStore()
 const crawling = ref(false)
-const failedJob = ref<CrawlJob | null>(null)
+/**
+ * 爬取失敗的資訊（有值時顯示失敗彈窗，彈窗內可以重試）
+ * 後端回傳沒有失敗原因與時間，所以只記錄前端按下的時間與操作者
+ */
+const failedJob = ref<{ startedAt: string; operator: string } | null>(null)
+
 async function crawl() {
   failedJob.value = null
   crawling.value = true
+  const startedAt = new Date().toISOString()
+
   try {
     const job = await triggerCrawl()
-    if (job.status === 'FAILED') failedJob.value = job
-    else if (job.status === 'NO_NEW') swalHandler.info('沒有新的活動')
-    else {
-      swalHandler.success(`抓取 ${job.fetchedCount} 筆，已送審`)
+    const { fetchedCount, submittedCount, skippedCount } = job.summary
+
+    if (job.status === 'FAILED') {
+      failedJob.value = { startedAt, operator: userStore.name }
+    } else if (job.status === 'RUNNING') {
+      // 後端還在背景執行：完成後重新整理列表就看得到新活動
+      swalHandler.info('爬蟲執行中', '完成後重新整理列表即可看到新匯入的活動')
+    } else if (job.status === 'NO_NEW' || submittedCount === 0) {
+      swalHandler.info('沒有新的活動', skippedCount ? `略過 ${skippedCount} 筆已存在的活動` : undefined)
+    } else {
+      // 有匯入新活動：重新載入列表，才看得到新的待審核活動
+      const skippedText = skippedCount ? `，略過 ${skippedCount} 筆` : ''
+      swalHandler.success(`抓取 ${fetchedCount} 筆，${submittedCount} 筆已送審${skippedText}`)
       load()
     }
   } catch (err) {
+    // 409 CRAWL_JOB_ALREADY_RUNNING 等錯誤，直接顯示後端的訊息
     swalHandler.error(err instanceof ApiError ? err.message : '爬取失敗')
   } finally {
     crawling.value = false
@@ -238,7 +306,7 @@ async function crawl() {
   <ConfirmModal
     :open="!!failedJob"
     title="手動爬取失敗"
-    :description="`無法連線到「${failedJob?.sourceName}」，這次沒有抓到任何活動，現有資料不受影響。請稍後再試一次。`"
+    description="這次沒有抓到任何活動，現有資料不受影響。請稍後再試一次。"
     :icon="CloudOff"
     cancel-label="關閉"
     confirm-label="重新爬取"
@@ -249,8 +317,7 @@ async function crawl() {
     @confirm="crawl"
   >
     <div v-if="failedJob" class="mt-5 rounded-xl bg-paper px-4 py-3.5">
-      <p class="text-sm font-bold text-ink">原因：{{ failedJob.failureReason }}</p>
-      <p class="mt-1 text-xs text-ink-2">{{ formatDotDateTime(failedJob.startedAt) }} · {{ failedJob.operator }} · 手動爬取</p>
+      <p class="text-xs text-ink-2">{{ formatDotDateTime(failedJob.startedAt) }} · {{ failedJob.operator }} · 手動爬取</p>
     </div>
   </ConfirmModal>
 </template>

@@ -1,4 +1,4 @@
-// 統一 re-export 所有 API 函式
+// 統一 re-export 所有 API 函式，頁面只要 import { xxx } from '@/api'
 export * from './auth'
 export * from './users'
 export * from './events'

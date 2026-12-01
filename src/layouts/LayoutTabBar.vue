@@ -1,6 +1,8 @@
 <script setup lang="ts">
+// icon
 import { CalendarDays, HeartPulse, Route } from 'lucide-vue-next'
 
+// 手機版底部導覽（桌機版改用 LayoutHeader 的導覽連結，內容要一致）
 const tabs = [
   { to: '/events', label: '活動探索', icon: CalendarDays },
   { to: '/routes', label: '路線推薦', icon: Route },

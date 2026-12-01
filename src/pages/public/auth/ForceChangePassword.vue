@@ -1,20 +1,30 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
+// icon
 import { ShieldCheck, User } from 'lucide-vue-next'
 import LogoMark from '@/components/LogoMark.vue'
+// 自製修改密碼表單
 import PasswordForm, { type PasswordPayload } from '@/components/PasswordForm.vue'
 import { changePassword } from '@/api'
 import { homeOf } from '@/router'
 import { useUserStore } from '@/stores/user'
+// 自製提示框
 import { swalHandler } from '@/utils/swalHandler'
 
+// 臨時密碼登入後的強制修改密碼頁（router 守衛會把 mustChangePassword 的使用者導來這裡）
 const store = useUserStore()
 const router = useRouter()
 
 async function submit({ currentPassword, newPassword }: PasswordPayload) {
-  await changePassword({ currentPassword: store.tempPassword ?? currentPassword, newPassword })
+  // 剛登入時 store 有暫存臨時密碼，就不必請使用者再輸入一次；
+  // 重新整理後暫存會消失，這時表單會顯示「目前密碼」欄位讓使用者自己填
+  const current = store.tempPassword ?? currentPassword
+  await changePassword({ currentPassword: current, newPassword })
+
+  // 改完密碼：清掉暫存，並更新使用者狀態，守衛才會放行到其他頁面
   store.tempPassword = null
   if (store.user) store.user.mustChangePassword = false
+
   swalHandler.success('新密碼設定完成')
   await router.replace(homeOf(store.user?.role ?? 'USER'))
 }

@@ -1,5 +1,10 @@
 <script setup lang="ts">
-defineProps<{ crumbs: { label: string; to?: string }[]; title: string }>()
+// 後台每一頁上方的標題區：麵包屑 + 標題，右側可放按鈕（actions slot），標題旁可放狀態標籤（badge slot）
+defineProps<{
+  /** 麵包屑：有 to 的會變成連結，最後一層通常不給 to */
+  crumbs: { label: string; to?: string }[]
+  title: string
+}>()
 </script>
 
 <template>

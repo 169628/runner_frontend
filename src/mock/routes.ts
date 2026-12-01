@@ -1,7 +1,12 @@
 // 路線推薦假資料：後端會即時爬取外部來源，這裡依地區產生固定結果
 import type { RunRoute } from '@/types'
 
-const img = (name: string) => `/images/${name}.jpg`
+/** 封面圖片路徑：public/images/xxx.jpg */
+function img(name: string) {
+  return `/images/${name}.jpg`
+}
+
+// 臺北市中山區的路線（設計稿的內容）
 
 const ZHONGSHAN_ROUTES: RunRoute[] = [
   {
@@ -93,21 +98,35 @@ const ZHONGSHAN_ROUTES: RunRoute[] = [
 /** 找不到路線的地區（展示「找不到路線」狀態用） */
 const NO_ROUTE_COUNTIES = ['澎湖縣']
 
+/**
+ * 依出發地點回傳路線
+ * 1. 找不到路線的縣市：回傳空陣列
+ * 2. 臺北市中山區：設計稿的 4 條路線
+ * 3. 其他地區：用中山區前 3 條的路線外型與照片，改掉名稱與地區
+ */
 export function findRoutes(county: string, district: string): RunRoute[] {
   if (NO_ROUTE_COUNTIES.includes(county)) return []
   if (county === '臺北市' && district === '中山區') return ZHONGSHAN_ROUTES
 
-  // 其他地區：用同一組路線外型與照片，改掉名稱與地區
   const names = [`${district}河濱步道`, `${district}運動公園環線`, `${district}綠園道`]
-  return ZHONGSHAN_ROUTES.slice(0, 3).map((r, i) => ({
-    ...r,
-    id: `r_${county}${district}${i}`,
-    name: names[i],
-    county,
-    district,
-    start: { ...r.start, name: i === 0 ? `${district}河濱公園` : `${district}運動公園` },
-    end: { ...r.end, name: r.loop ? `${district}運動公園` : `${district}河濱公園東側` },
-    distanceKm: Number((r.distanceKm - 0.4 + i * 0.6).toFixed(1)),
-    description: `位於${county}${district}的熱門跑步路線，路面平整、沿途有補水點，適合日常慢跑。`,
-  }))
+
+  return ZHONGSHAN_ROUTES.slice(0, 3).map((r, i) => {
+    const startName = i === 0 ? `${district}河濱公園` : `${district}運動公園`
+    // 環狀路線的終點就是起點
+    const endName = r.loop ? `${district}運動公園` : `${district}河濱公園東側`
+    // 距離稍微錯開，看起來不會三條都一樣
+    const distanceKm = Number((r.distanceKm - 0.4 + i * 0.6).toFixed(1))
+
+    return {
+      ...r,
+      id: `r_${county}${district}${i}`,
+      name: names[i],
+      county,
+      district,
+      start: { ...r.start, name: startName },
+      end: { ...r.end, name: endName },
+      distanceKm,
+      description: `位於${county}${district}的熱門跑步路線，路面平整、沿途有補水點，適合日常慢跑。`,
+    }
+  })
 }

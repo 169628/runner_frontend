@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+// icon
 import { CalendarDays, MapPin } from 'lucide-vue-next'
 import StatusBadge from './StatusBadge.vue'
+// 分類中文對照
 import { CATEGORY_LABEL } from '@/config/constants'
+// 日期格式化
 import { formatDateWithWeekday, formatMonthDay } from '@/utils/formatDateTime'
 import type { EventSummary } from '@/types'
 
+// 活動列表中的單張卡片，點擊進入活動詳情
 const props = defineProps<{ event: EventSummary }>()
 
-const distances = computed(() => props.event.distancesKm.map((km) => `${Math.round(km)}K`))
+// 組別距離四捨五入成整數標籤，例如 21.0975 → '21K'
+const distances = computed(() => {
+  return props.event.distancesKm.map((km) => `${Math.round(km)}K`)
+})
 </script>
 
 <template>

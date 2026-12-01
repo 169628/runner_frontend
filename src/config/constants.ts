@@ -1,5 +1,7 @@
+// 後端回傳的是英文代碼，畫面上要顯示的中文文字統一放在這裡對照
 import type { DistanceBucket, EventCategory, EventSource, EventStatus } from '@/types'
 
+/** 活動分類 */
 export const CATEGORY_LABEL: Record<EventCategory, string> = {
   MARATHON: '馬拉松',
   ROAD_RUN: '路跑',
@@ -7,6 +9,7 @@ export const CATEGORY_LABEL: Record<EventCategory, string> = {
   RELAY: '接力賽',
 }
 
+/** 距離區間（活動篩選用） */
 export const DISTANCE_LABEL: Record<DistanceBucket, string> = {
   LE_5K: '5K 以下',
   K6_10: '6–10K',
@@ -15,6 +18,7 @@ export const DISTANCE_LABEL: Record<DistanceBucket, string> = {
   ULTRA: '超馬',
 }
 
+/** 活動審核狀態（後台用） */
 export const STATUS_LABEL: Record<EventStatus, string> = {
   PENDING: '待審核',
   PUBLISHED: '已發布',
@@ -22,6 +26,7 @@ export const STATUS_LABEL: Record<EventStatus, string> = {
   CLOSED: '已下架',
 }
 
+/** 活動來源（後台用） */
 export const SOURCE_LABEL: Record<EventSource, string> = {
   MANUAL: '手動新增',
   MANUAL_CRAWL: '手動爬取',
@@ -46,4 +51,5 @@ export const COUNTY_DISTRICTS: Record<string, string[]> = {
   澎湖縣: ['馬公市', '西嶼鄉'],
 }
 
+/** 縣市清單，例如 ['臺北市', '新北市', ...] */
 export const COUNTIES = Object.keys(COUNTY_DISTRICTS)

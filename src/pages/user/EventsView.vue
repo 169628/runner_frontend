@@ -1,35 +1,56 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+// icon
 import { ArrowUpDown, ChevronDown, RotateCcw, Search, SearchX, SlidersHorizontal, X } from 'lucide-vue-next'
+// 自製元件
 import EventCard from '@/components/EventCard.vue'
 import EventFilters, { type EventFilterState } from '@/components/EventFilters.vue'
 import Pagination from '@/components/Pagination.vue'
 import { ApiError, getEvents, getRaceRecommendation } from '@/api'
+// 分類、距離中文對照
 import { CATEGORY_LABEL, DISTANCE_LABEL } from '@/config/constants'
 import { useUserStore } from '@/stores/user'
+// 自製提示框
 import { swalHandler } from '@/utils/swalHandler'
-import type { EventListMeta, EventListQuery, EventSummary } from '@/types'
+import type { DistanceBucket, EventCategory, EventListMeta, EventListQuery, EventSummary } from '@/types'
 
 const PAGE_SIZE = 6
-const emptyFilters = (): EventFilterState => ({ categories: [], county: '', distance: [], dateFrom: '', dateTo: '' })
+
+/** 沒有任何篩選條件的初始值（用函式回傳，每次都是新物件） */
+function emptyFilters(): EventFilterState {
+  return { categories: [], county: '', distance: [], dateFrom: '', dateTo: '' }
+}
 
 const store = useUserStore()
+
+// ---------- 搜尋與篩選條件 ----------
+
+// keywordInput 是輸入框正在打的字；按下搜尋才寫進 keyword，避免每打一個字就打一次 API
 const keywordInput = ref('')
 const keyword = ref('')
 const filters = ref<EventFilterState>(emptyFilters())
 const sort = ref<NonNullable<EventListQuery['sort']>>('eventDate')
 const page = ref(1)
 
+// ---------- 列表資料 ----------
+
 const list = ref<EventSummary[]>([])
 const meta = ref<EventListMeta | null>(null)
 const loading = ref(true)
 const recommending = ref(false)
+/** 手機版篩選面板是否開啟 */
 const sheetOpen = ref(false)
 
 async function load() {
   loading.value = true
   try {
-    const result = await getEvents({ keyword: keyword.value, ...filters.value, sort: sort.value, page: page.value, pageSize: PAGE_SIZE })
+    const result = await getEvents({
+      keyword: keyword.value,
+      ...filters.value,
+      sort: sort.value,
+      page: page.value,
+      pageSize: PAGE_SIZE,
+    })
     list.value = result.list
     meta.value = result.meta
   } finally {
@@ -37,17 +58,32 @@ async function load() {
   }
 }
 
-watch([keyword, filters, sort], () => {
-  if (page.value !== 1) page.value = 1
-  else load()
-}, { deep: true })
+// 條件改變：回到第 1 頁重新查詢
+// 如果本來就在第 1 頁，page 不會變、下面的 watch(page) 不會觸發，所以要自己呼叫 load()
+watch(
+  [keyword, filters, sort],
+  () => {
+    if (page.value !== 1) {
+      page.value = 1
+    } else {
+      load()
+    }
+  },
+  { deep: true },
+)
+
+// 換頁：重新查詢並捲回頂端
 watch(page, () => {
   load()
   window.scrollTo({ top: 0, behavior: 'smooth' })
 })
+
+// 進入頁面先載入第一次
 load()
 
-const search = () => (keyword.value = keywordInput.value.trim())
+function search() {
+  keyword.value = keywordInput.value.trim()
+}
 
 function clearAll() {
   filters.value = emptyFilters()
@@ -55,11 +91,18 @@ function clearAll() {
   keyword.value = ''
 }
 
+/** 依訓練能力找賽事：向後端取得建議的距離區間，套用到距離篩選 */
 async function recommend() {
   recommending.value = true
   try {
     const result = await getRaceRecommendation()
-    if (!result.distanceBuckets.length) return swalHandler.info('訓練資料不足', '近期訓練紀錄太少，暫時無法推薦')
+
+    // 訓練紀錄太少，後端推薦不出距離
+    if (!result.distanceBuckets.length) {
+      swalHandler.info('訓練資料不足', '近期訓練紀錄太少，暫時無法推薦')
+      return
+    }
+
     filters.value = { ...filters.value, distance: result.distanceBuckets }
     swalHandler.success('已依訓練能力套用距離', result.message)
   } catch (err) {
@@ -71,19 +114,61 @@ async function recommend() {
 
 const total = computed(() => meta.value?.total ?? 0)
 
-/** 手機版：已套用的篩選條件膠囊 */
-const activeChips = computed(() => [
-  ...filters.value.categories.map((c) => ({ key: `c-${c}`, label: CATEGORY_LABEL[c], remove: () => (filters.value = { ...filters.value, categories: filters.value.categories.filter((v) => v !== c) }) })),
-  ...filters.value.distance.map((d) => ({ key: `d-${d}`, label: DISTANCE_LABEL[d], remove: () => (filters.value = { ...filters.value, distance: filters.value.distance.filter((v) => v !== d) }) })),
-  ...(filters.value.county ? [{ key: 'county', label: filters.value.county, remove: () => (filters.value = { ...filters.value, county: '' }) }] : []),
-])
-const activeCount = computed(
-  () => activeChips.value.length + (filters.value.dateFrom ? 1 : 0) + (filters.value.dateTo ? 1 : 0),
-)
+// ---------- 手機版：已套用的篩選條件膠囊 ----------
 
+/** 移除某個分類 */
+function removeCategory(c: EventCategory) {
+  const categories = filters.value.categories.filter((v) => v !== c)
+  filters.value = { ...filters.value, categories }
+}
+
+/** 移除某個距離 */
+function removeDistance(d: DistanceBucket) {
+  const distance = filters.value.distance.filter((v) => v !== d)
+  filters.value = { ...filters.value, distance }
+}
+
+/** 移除縣市 */
+function removeCounty() {
+  filters.value = { ...filters.value, county: '' }
+}
+
+/** 每個膠囊：key（v-for 用）、顯示文字、點擊後要移除哪個條件 */
+const activeChips = computed(() => {
+  const chips: { key: string; label: string; remove: () => void }[] = []
+
+  filters.value.categories.forEach((c) => {
+    chips.push({ key: `c-${c}`, label: CATEGORY_LABEL[c], remove: () => removeCategory(c) })
+  })
+  filters.value.distance.forEach((d) => {
+    chips.push({ key: `d-${d}`, label: DISTANCE_LABEL[d], remove: () => removeDistance(d) })
+  })
+  if (filters.value.county) {
+    chips.push({ key: 'county', label: filters.value.county, remove: removeCounty })
+  }
+
+  return chips
+})
+
+/** 篩選按鈕右上角的數字：膠囊數量 + 有設定的日期（日期不做成膠囊） */
+const activeCount = computed(() => {
+  let count = activeChips.value.length
+  if (filters.value.dateFrom) count++
+  if (filters.value.dateTo) count++
+  return count
+})
+
+/**
+ * 找不到活動時的說明文字，依目前的條件組合
+ * 例：「目前沒有在臺北市舉辦的 6–10K 賽事。…」
+ */
 const emptyMessage = computed(() => {
-  const where = filters.value.county ? `在${filters.value.county}舉辦的` : ''
-  const what = filters.value.distance.length === 1 ? `${DISTANCE_LABEL[filters.value.distance[0]]}賽事` : '賽事'
+  const { county, distance } = filters.value
+
+  const where = county ? `在${county}舉辦的` : ''
+  // 只選了一個距離時才把距離寫進句子，選多個會太長
+  const what = distance.length === 1 ? `${DISTANCE_LABEL[distance[0]]}賽事` : '賽事'
+
   return `目前沒有${where}${what}。試著放寬地區、距離或日期條件，或清除篩選看看所有活動。`
 })
 </script>

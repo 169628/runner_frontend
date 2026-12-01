@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 前台頁面的共用外框：頁首 + 頁面內容 + 頁尾（桌機）/ 底部 Tab Bar（手機）
 import LayoutFooter from '@/layouts/LayoutFooter.vue'
 import LayoutHeader from '@/layouts/LayoutHeader.vue'
 import LayoutTabBar from '@/layouts/LayoutTabBar.vue'

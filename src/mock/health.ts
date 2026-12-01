@@ -2,12 +2,19 @@
 import type { HealthAnalysis, HealthRange } from '@/types'
 import { MOCK_NOW } from './db'
 
+// 統計區間 → 週數、顯示文字
 const WEEKS_BY_RANGE: Record<HealthRange, number> = { '4W': 4, '8W': 8, '12W': 12, '6M': 26, '1Y': 52 }
 const RANGE_TEXT: Record<HealthRange, string> = { '4W': '4 週', '8W': '8 週', '12W': '12 週', '6M': '6 個月', '1Y': '1 年' }
 
 /** 設計稿的 8 週跑量：第 4、7 週為減量週，第 8 週為本週 */
 const BASE_8W = [22, 28, 32, 25, 36, 40, 30, 44]
 
+/**
+ * 產生 count 週的跑量資料
+ * 1. 8 週以內：從設計稿的 8 週資料取最後幾週
+ * 2. 超過 8 週：在設計稿資料前面補上較早的週數
+ * 每一週再依「比前一週少就是減量週、最後一週是本週」標上類型
+ */
 function buildWeeks(count: number) {
   const kms: number[] = []
   if (count <= 8) {
@@ -23,25 +30,36 @@ function buildWeeks(count: number) {
   }
   return kms.map((km, i) => {
     const isLast = i === kms.length - 1
-    const prev = kms[i - 1] ?? km
-    return { week: i + 1, km, type: isLast ? 'CURRENT' : km < prev ? 'DELOAD' : 'NORMAL' } as const
+    const prev = kms[i - 1] ?? km // 第一週沒有前一週，當作跟自己一樣
+
+    let type: 'NORMAL' | 'DELOAD' | 'CURRENT' = 'NORMAL'
+    if (isLast) type = 'CURRENT'
+    else if (km < prev) type = 'DELOAD'
+
+    return { week: i + 1, km, type }
   })
 }
 
+/** 健康分析假資料：跑量依區間產生，其他欄位固定 */
 export function buildHealthAnalysis(range: HealthRange): HealthAnalysis {
   const weeks = buildWeeks(WEEKS_BY_RANGE[range])
+
+  // 成長率：最後一週比第一週多了幾 %
   const first = weeks[0].km
   const last = weeks[weeks.length - 1].km
   const growthPercent = Math.round(((last - first) / first) * 100)
   const totalKm = weeks.reduce((sum, w) => sum + w.km, 0)
 
+  // 成長超過 100% 改用「翻了一倍」的說法
+  const headline =
+    growthPercent >= 100
+      ? `這 ${RANGE_TEXT[range]}，你的週跑量翻了一倍`
+      : `這 ${RANGE_TEXT[range]}，你的週跑量成長了 ${growthPercent}%`
+
   return {
     range,
     syncedAt: MOCK_NOW,
-    headline:
-      growthPercent >= 100
-        ? `這 ${RANGE_TEXT[range]}，你的週跑量翻了一倍`
-        : `這 ${RANGE_TEXT[range]}，你的週跑量成長了 ${growthPercent}%`,
+    headline,
     summary: {
       runnerType: '規律慢跑者',
       todaySuggestion: '輕鬆跑 6 km',

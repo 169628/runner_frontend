@@ -1,16 +1,24 @@
 import axios, { AxiosError } from 'axios'
+// 判斷哪些 API 不需要帶 token
 import { isPublicApi } from '@/config/routeTable'
-import { getCookie, removeCookie, TOKEN_KEY } from '@/utils/cookie'
+// token 存放在 localStorage
+import { getToken, removeToken } from '@/utils/token'
 import type { ApiErrorBody } from '@/types'
 
+// 是否使用假資料（.env 的 VITE_USE_MOCK）
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
 
-/** API 呼叫失敗時統一丟出的錯誤（對應 API 規格的 error 物件） */
+/**
+ * API 呼叫失敗時統一丟出的錯誤
+ * 後端失敗回應：{ success: false, message, code }
+ * 頁面可以用 err instanceof ApiError 判斷，再讀 code / message / fields
+ */
 export class ApiError extends Error {
   constructor(
     public status: number,
     public code: string,
     message: string,
+    // 欄位驗證錯誤：{ 欄位名稱: 錯誤訊息 }（後端目前沒有回傳，預設空物件）
     public fields: Record<string, string> = {},
   ) {
     super(message)
@@ -18,9 +26,9 @@ export class ApiError extends Error {
 }
 
 const request = axios.create({
+  // mock 模式不需要 baseURL，請求會直接交給 mockAdapter
   baseURL: USE_MOCK ? '' : import.meta.env.VITE_API_BASE_URL,
   timeout: 35_000,
-  withCredentials: true,
 })
 
 if (USE_MOCK) {
@@ -29,29 +37,56 @@ if (USE_MOCK) {
   request.defaults.adapter = mockAdapter
 }
 
-// 依 ROUTE_TABLE 決定是否塞 Bearer token
+// 除了 ROUTE_TABLE 列出的公開 API（註冊、登入），其餘請求都帶上 Bearer token
 request.interceptors.request.use((config) => {
-  const token = getCookie(TOKEN_KEY)
-  if (token && !isPublicApi(config.url)) config.headers.Authorization = `Bearer ${token}`
+  const token = getToken()
+  const needToken = !isPublicApi(config.url)
+
+  if (token && needToken) config.headers.Authorization = 'Bearer ' + token
   return config
 })
 
+// 登入失效（401）時要做的事，由 router 註冊進來（清除使用者、導回登入頁）
+// 放在這裡用變數接，是為了避免 request.ts 直接 import router 造成循環引用
 let onUnauthorized: (() => void) | null = null
-/** 由 router 註冊：登入失效時要做的事（清除使用者、導回登入頁） */
-export const setUnauthorizedHandler = (handler: () => void) => (onUnauthorized = handler)
+
+export function setUnauthorizedHandler(handler: () => void) {
+  onUnauthorized = handler
+}
+
+/**
+ * 後端沒有回傳 message 時（例如 500 只有狀態碼、逾時、斷網）顯示的文字
+ * @param axiosCode axios 自己的錯誤代碼，逾時是 ECONNABORTED
+ */
+function defaultMessage(status: number, axiosCode?: string) {
+  if (axiosCode === 'ECONNABORTED') return '連線逾時，請稍後再試'
+  if (status >= 500) return '伺服器發生錯誤，請稍後再試'
+  return '連線失敗，請稍後再試'
+}
 
 request.interceptors.response.use(
+  // 成功：原樣回傳
   (response) => response,
+
+  // 失敗：統一轉成 ApiError
   (error: AxiosError<ApiErrorBody>) => {
+    // 沒有 response 代表連線失敗（斷網、逾時），status 記為 0
     const status = error.response?.status ?? 0
-    const body = error.response?.data?.error
-    if (status === 401 && !isPublicApi(error.config?.url)) {
-      removeCookie(TOKEN_KEY)
+    // 後端的 message、code 直接放在回應的最外層
+    const body = error.response?.data
+
+    // 登入、註冊打錯密碼也會回 401，那不算「登入失效」，所以要排除公開 API
+    const isTokenExpired = status === 401 && !isPublicApi(error.config?.url)
+    if (isTokenExpired) {
+      removeToken()
       onUnauthorized?.()
     }
-    return Promise.reject(
-      new ApiError(status, body?.code ?? 'NETWORK_ERROR', body?.message ?? '連線失敗，請稍後再試', body?.fields),
-    )
+
+    // 正常情況後端都會給 code、message；沒有的話依狀況給預設值
+    const code = body?.code ?? (status ? 'HTTP_' + status : 'NETWORK_ERROR')
+    const message = body?.message ?? defaultMessage(status, error.code)
+
+    return Promise.reject(new ApiError(status, code, message, body?.fields))
   },
 )
 

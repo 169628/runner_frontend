@@ -1,65 +1,114 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+// icon
 import { ArrowRight, ChevronDown, CircleAlert, LoaderCircle, LocateFixed, LocateOff, MapPin, MapPinned, RotateCcw, RouteOff, Search } from 'lucide-vue-next'
+// 自製地圖與路線卡片元件
 import MapCanvas from '@/components/MapCanvas.vue'
 import RouteCard from '@/components/RouteCard.vue'
 import { ApiError, getRouteRecommendations } from '@/api'
+// 縣市與行政區清單
 import { COUNTY_DISTRICTS } from '@/config/constants'
 import { useRouteSearchStore } from '@/stores/routeSearch'
+// 自製提示框
 import { swalHandler } from '@/utils/swalHandler'
 import type { RouteQuery } from '@/types'
 
 const router = useRouter()
 const searchStore = useRouteSearchStore()
 
+/**
+ * 出發地點下拉選單的值：
+ * 1. 選縣市行政區：'臺北市|中山區'（用 | 把縣市和行政區串起來）
+ * 2. 選目前位置：GEO 這個特殊值
+ * 3. 還沒選：''
+ */
 const GEO = '__geo__'
-const origin = ref(searchStore.result ? `${searchStore.result.origin.county}|${searchStore.result.origin.district}` : '')
+
+/** 把搜尋結果的出發地點轉回下拉選單的值（回到這頁時還原上次的選擇） */
+function originFromResult() {
+  const result = searchStore.result
+  if (!result) return ''
+  return `${result.origin.county}|${result.origin.district}`
+}
+
+const origin = ref(originFromResult())
+/** 瀏覽器定位取得的經緯度 */
 const coords = ref<{ lat: number; lng: number } | null>(null)
 const locating = ref(false)
+/** 定位失敗（使用者拒絕或瀏覽器不支援） */
 const geoDenied = ref(false)
 const loading = ref(false)
+/** 目前選中、顯示在地圖上的路線 id */
 const activeId = ref(searchStore.result?.routes[0]?.id ?? '')
 
 const result = computed(() => searchStore.result)
-const activeRoute = computed(() => result.value?.routes.find((r) => r.id === activeId.value) ?? result.value?.routes[0] ?? null)
+
+/** 目前選中的路線；找不到（例如換了一批結果）就用第一條 */
+const activeRoute = computed(() => {
+  const routes = result.value?.routes ?? []
+  return routes.find((r) => r.id === activeId.value) ?? routes[0] ?? null
+})
+
+/** 下拉選單目前選的地點文字，例如「臺北市中山區」 */
 const originLabel = computed(() => {
   if (origin.value === GEO) return '目前位置'
+
   const [county, district] = origin.value.split('|')
   return county ? `${county}${district}` : ''
 })
-const resultLabel = computed(() => (result.value ? `${result.value.origin.county}${result.value.origin.district}` : ''))
 
+/** 搜尋結果的地點文字（可能跟目前下拉選單選的不一樣） */
+const resultLabel = computed(() => {
+  if (!result.value) return ''
+  return `${result.value.origin.county}${result.value.origin.district}`
+})
+
+/** 按下「目前位置」：向瀏覽器要求定位 */
 function useCurrentLocation() {
+  // 瀏覽器不支援定位
   if (!navigator.geolocation) {
     geoDenied.value = true
     return
   }
+
   locating.value = true
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      coords.value = { lat: pos.coords.latitude, lng: pos.coords.longitude }
-      origin.value = GEO
-      geoDenied.value = false
-      locating.value = false
-    },
-    () => {
-      geoDenied.value = true
-      if (origin.value === GEO) origin.value = ''
-      locating.value = false
-    },
-    { timeout: 10_000 },
-  )
+
+  // 成功：記下經緯度，下拉選單切到「目前位置」
+  function onSuccess(pos: GeolocationPosition) {
+    coords.value = { lat: pos.coords.latitude, lng: pos.coords.longitude }
+    origin.value = GEO
+    geoDenied.value = false
+    locating.value = false
+  }
+
+  // 失敗（使用者拒絕、逾時）：顯示錯誤；如果原本選的是目前位置，要清掉
+  function onError() {
+    geoDenied.value = true
+    if (origin.value === GEO) origin.value = ''
+    locating.value = false
+  }
+
+  navigator.geolocation.getCurrentPosition(onSuccess, onError, { timeout: 10_000 })
+}
+
+/** 依出發地點組出 API 參數：目前位置送經緯度，其他送縣市 + 行政區 */
+function buildQuery(): RouteQuery {
+  if (origin.value === GEO) return { ...coords.value! }
+
+  const [county, district] = origin.value.split('|')
+  return { county, district }
 }
 
 async function search() {
   if (!origin.value) return
-  const [county, district] = origin.value.split('|')
-  const query: RouteQuery = origin.value === GEO ? { ...coords.value! } : { county, district }
+
   loading.value = true
+  // 先清掉舊結果，畫面會顯示蒐集中的骨架
   searchStore.result = null
   try {
-    searchStore.result = await getRouteRecommendations(query)
+    searchStore.result = await getRouteRecommendations(buildQuery())
+    // 新結果預設選第一條
     activeId.value = searchStore.result.routes[0]?.id ?? ''
   } catch (err) {
     swalHandler.error(err instanceof ApiError ? err.message : '路線蒐集失敗，請稍後再試')
@@ -68,10 +117,22 @@ async function search() {
   }
 }
 
-const isDesktop = () => window.matchMedia('(min-width: 1024px)').matches
+/** 是否為桌機寬度（對應 Tailwind 的 lg 斷點 1024px） */
+function isDesktop() {
+  return window.matchMedia('(min-width: 1024px)').matches
+}
+
+/**
+ * 點擊路線卡片
+ * 1. 桌機：地圖就在旁邊，切換地圖上顯示的路線
+ * 2. 手機：地圖太小，直接進路線詳情頁
+ */
 function onCardClick(id: string) {
-  if (isDesktop()) activeId.value = id
-  else router.push({ name: 'route-detail', params: { routeId: id } })
+  if (isDesktop()) {
+    activeId.value = id
+  } else {
+    router.push({ name: 'route-detail', params: { routeId: id } })
+  }
 }
 </script>
 

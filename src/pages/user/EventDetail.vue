@@ -1,23 +1,29 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import dayjs from 'dayjs'
+// icon
 import { ArrowLeft, Building2, Calendar, CalendarClock, ExternalLink, MapPin } from 'lucide-vue-next'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { ApiError, getEvent } from '@/api'
+// 分類中文對照
 import { CATEGORY_LABEL } from '@/config/constants'
+// 金額、日期格式化
 import { formatCurrency } from '@/utils/formatCurrency'
 import { formatDate, formatDateLong } from '@/utils/formatDateTime'
 import type { EventDetail } from '@/types'
-import dayjs from 'dayjs'
 
 const route = useRoute()
 const event = ref<EventDetail | null>(null)
 const notFound = ref(false)
 
+// 監聽網址上的 id：從一場活動直接連到另一場時（元件不會重新建立），也要重新載入
 watch(
   () => route.params.id,
   async (id) => {
     if (!id) return
+
+    // 先清空舊資料，畫面會顯示載入中的骨架
     event.value = null
     notFound.value = false
     try {
@@ -30,25 +36,48 @@ watch(
 )
 
 const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六']
+
+/** 封面上的日期：2026.11.16（日）06:00 起跑（以第一個組別的起跑時間為準） */
 const heroDate = computed(() => {
   if (!event.value) return ''
-  const d = dayjs(event.value.eventDate)
-  const start = event.value.divisions[0]?.startTime
-  return `${formatDate(d.toDate())}（${WEEKDAY[d.day()]}）${start ? `${start} 起跑` : ''}`
-})
-const paragraphs = computed(() => event.value?.description.split(/\n+/).filter(Boolean) ?? [])
-const formatKm = (km: number) => `${Number(km.toFixed(4))} km`
 
-const infoRows = computed(() =>
-  event.value
-    ? [
-        { icon: Calendar, label: '活動日期', value: formatDateLong(event.value.eventDate) },
-        { icon: CalendarClock, label: '報名期間', value: `${formatDate(event.value.registrationStart)} – ${formatDate(event.value.registrationEnd)}` },
-        { icon: MapPin, label: '集合地點', value: event.value.venue },
-        { icon: Building2, label: '主辦單位', value: event.value.organizer },
-      ].filter((row) => row.value)
-    : [],
-)
+  const d = dayjs(event.value.eventDate)
+  const date = formatDate(d.toDate())
+  const weekday = WEEKDAY[d.day()]
+  const startTime = event.value.divisions[0]?.startTime
+  const startText = startTime ? `${startTime} 起跑` : ''
+
+  return `${date}（${weekday}）${startText}`
+})
+
+/** 活動簡介依換行切成段落，空白行不顯示 */
+const paragraphs = computed(() => {
+  if (!event.value) return []
+  return event.value.description.split(/\n+/).filter(Boolean)
+})
+
+/**
+ * 距離顯示：最多保留 4 位小數，並去掉多餘的 0
+ * 例：42.195 → '42.195 km'、10 → '10 km'
+ */
+function formatKm(km: number) {
+  const rounded = Number(km.toFixed(4))
+  return `${rounded} km`
+}
+
+/** 右側「活動資訊」卡片的每一列；沒有資料的欄位（例如沒填主辦單位）不顯示 */
+const infoRows = computed(() => {
+  const e = event.value
+  if (!e) return []
+
+  const rows = [
+    { icon: Calendar, label: '活動日期', value: formatDateLong(e.eventDate) },
+    { icon: CalendarClock, label: '報名期間', value: `${formatDate(e.registrationStart)} – ${formatDate(e.registrationEnd)}` },
+    { icon: MapPin, label: '集合地點', value: e.venue },
+    { icon: Building2, label: '主辦單位', value: e.organizer },
+  ]
+  return rows.filter((row) => row.value)
+})
 </script>
 
 <template>

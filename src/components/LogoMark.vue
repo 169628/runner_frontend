@@ -1,7 +1,16 @@
 <script setup lang="ts">
+// icon
 import { Activity } from 'lucide-vue-next'
 
-withDefaults(defineProps<{ size?: 'md' | 'sm'; dark?: boolean }>(), { size: 'md', dark: false })
+// Pacer 的 Logo：綠色圓形圖示 + PACER 字樣
+withDefaults(
+  defineProps<{
+    size?: 'md' | 'sm'
+    /** 深色背景上使用：文字改為白色 */
+    dark?: boolean
+  }>(),
+  { size: 'md', dark: false },
+)
 </script>
 
 <template>

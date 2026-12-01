@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+// icon
 import { Minus, Plus } from 'lucide-vue-next'
 import type { RunRoute } from '@/types'
 
@@ -18,20 +19,51 @@ const props = withDefaults(
   { route: null, dimmed: false, showLabels: false },
 )
 
+// 縮放倍率：1 ～ 2，每次按 + / - 變動 0.25
 const zoom = ref(1)
 
-/** 經緯度 → 地圖上的百分比座標（x 10–90%、y 30–68%） */
+function zoomIn() {
+  zoom.value = Math.min(zoom.value + 0.25, 2)
+}
+
+function zoomOut() {
+  zoom.value = Math.max(zoom.value - 0.25, 1)
+}
+
+/**
+ * 經緯度 → 地圖上的百分比座標
+ * 把整條路線縮放到地圖中間的範圍：x 10%～90%、y 30%～68%
+ */
 const points = computed(() => {
   const path = props.route?.path ?? []
+  // 少於兩個點畫不出線
   if (path.length < 2) return []
+
+  // path 的每個點是 [緯度, 經度]
   const lats = path.map((p) => p[0])
   const lngs = path.map((p) => p[1])
-  const [minLat, maxLat, minLng, maxLng] = [Math.min(...lats), Math.max(...lats), Math.min(...lngs), Math.max(...lngs)]
-  const nx = (lng: number) => 10 + ((lng - minLng) / (maxLng - minLng || 1)) * 80
-  const ny = (lat: number) => 68 - ((lat - minLat) / (maxLat - minLat || 1)) * 38
-  return path.map(([lat, lng]) => ({ x: nx(lng), y: ny(lat) }))
+  const minLat = Math.min(...lats)
+  const maxLat = Math.max(...lats)
+  const minLng = Math.min(...lngs)
+  const maxLng = Math.max(...lngs)
+
+  // 經緯度範圍（|| 1 是為了避免所有點都在同一條線上時除以 0）
+  const lngSpan = maxLng - minLng || 1
+  const latSpan = maxLat - minLat || 1
+
+  // 經度 → x：越東越右
+  function toX(lng: number) {
+    return 10 + ((lng - minLng) / lngSpan) * 80
+  }
+  // 緯度 → y：越北越上面（螢幕座標 y 往下變大，所以用減的）
+  function toY(lat: number) {
+    return 68 - ((lat - minLat) / latSpan) * 38
+  }
+
+  return path.map(([lat, lng]) => ({ x: toX(lng), y: toY(lat) }))
 })
 
+// SVG polyline 需要的格式：'x1,y1 x2,y2 ...'
 const polyline = computed(() => points.value.map((p) => `${p.x},${p.y}`).join(' '))
 const start = computed(() => points.value[0])
 const end = computed(() => points.value[points.value.length - 1])
@@ -83,10 +115,10 @@ const end = computed(() => points.value[points.value.length - 1])
     <slot />
 
     <div class="absolute top-6 right-6 flex flex-col overflow-hidden rounded-xl bg-white shadow-sm" :class="{ 'opacity-50': dimmed }">
-      <button type="button" class="flex size-10 items-center justify-center text-ink hover:bg-paper" aria-label="放大" @click="zoom = Math.min(zoom + 0.25, 2)">
+      <button type="button" class="flex size-10 items-center justify-center text-ink hover:bg-paper" aria-label="放大" @click="zoomIn">
         <Plus class="size-4" />
       </button>
-      <button type="button" class="flex size-10 items-center justify-center text-ink hover:bg-paper" aria-label="縮小" @click="zoom = Math.max(zoom - 0.25, 1)">
+      <button type="button" class="flex size-10 items-center justify-center text-ink hover:bg-paper" aria-label="縮小" @click="zoomOut">
         <Minus class="size-4" />
       </button>
     </div>

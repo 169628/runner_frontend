@@ -1,8 +1,14 @@
 <script setup lang="ts">
+// icon
 import { ExternalLink } from 'lucide-vue-next'
 import type { RunRoute } from '@/types'
 
-defineProps<{ route: RunRoute; active?: boolean }>()
+// 路線推薦列表中的單張卡片
+defineProps<{
+  route: RunRoute
+  /** 目前選中（地圖上顯示的那一條）：加粗綠框 */
+  active?: boolean
+}>()
 </script>
 
 <template>

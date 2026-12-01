@@ -1,4 +1,6 @@
-// 與後端 API 規格（pacer-實作計畫.md §8）對應的型別
+// API 型別
+// 已完成的後端 API 以後端 Swagger（/api-docs）為準，標有「後端規格」的型別要跟文件保持一致；
+// 其餘是後端還沒做完、前端先依 pacer-實作計畫.md §8 定義的，串接時再依後端文件調整
 
 export type Role = 'USER' | 'ADMIN'
 export type AuthProvider = 'PASSWORD' | 'GOOGLE'
@@ -9,6 +11,8 @@ export type EventSource = 'MANUAL' | 'MANUAL_CRAWL' | 'SCHEDULED_CRAWL'
 export type RegistrationBadge = 'OPEN' | 'CLOSING_SOON'
 export type HealthRange = '4W' | '8W' | '12W' | '6M' | '1Y'
 export type CrawlStatus = 'SUCCESS' | 'NO_NEW' | 'FAILED'
+/** 後端規格：手動爬取回傳的狀態多了 RUNNING */
+export type CrawlJobStatus = 'RUNNING' | CrawlStatus
 
 export interface ApiSuccess<T, M = undefined> {
   success: true
@@ -16,9 +20,16 @@ export interface ApiSuccess<T, M = undefined> {
   meta?: M
 }
 
+/**
+ * 後端規格：失敗時的回應
+ * 例：{ success: false, message: '帳號或密碼錯誤', code: 'INVALID_CREDENTIALS' }
+ */
 export interface ApiErrorBody {
   success: false
-  error: { code: string; message: string; fields?: Record<string, string> }
+  message: string
+  code: string
+  /** 文件目前沒有；保留給之後的欄位驗證錯誤（{ 欄位名稱: 錯誤訊息 }） */
+  fields?: Record<string, string>
 }
 
 export interface PageMeta {
@@ -28,15 +39,30 @@ export interface PageMeta {
   totalPages: number
 }
 
+/** 後端規格：登入（/auth/login）回傳的使用者資料 */
 export interface User {
-  id: number
   nickname: string
   email: string
   role: Role
-  authProvider: AuthProvider
-  google: { linked: boolean; email: string | null; needsReauth: boolean }
+  /** 是否已連結 Google 帳號（健康分析、依訓練能力找賽事需要） */
+  hasOauth: boolean
+  /** 臨時密碼登入，需要先設定新密碼 */
   mustChangePassword: boolean
   createdAt: string
+}
+
+/** 後端規格：註冊（/auth/register）回傳的資料，註冊不會發 token */
+export interface SignupResult {
+  id: string
+  email: string
+  nickname: string
+}
+
+/** 後端規格：登入（/auth/login）回傳的資料 */
+export interface LoginResult {
+  message: string
+  token: string
+  user: User
 }
 
 export interface Division {
@@ -233,9 +259,20 @@ export type AdminEventPayload = Pick<
   | 'divisions'
 >
 
-export interface CrawlJob extends CrawlLog {
-  finishedAt: string
-  sourceName: string
+/** 後端規格：手動爬取（POST /admin/crawl-jobs）的結果 */
+export interface CrawlJobResult {
+  jobId: string | null
+  status: CrawlJobStatus
+  summary: {
+    /** 抓到幾筆 */
+    fetchedCount: number
+    /** 匯入成為待審核活動的筆數 */
+    submittedCount: number
+    /** 略過的筆數（例如已經匯入過） */
+    skippedCount: number
+  }
+  insertedEvents: Record<string, unknown>[]
+  skippedEvents: Record<string, unknown>[]
 }
 
 export interface AdminUserRow {

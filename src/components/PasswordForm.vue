@@ -1,15 +1,20 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
+// icon
 import { CircleAlert } from 'lucide-vue-next'
+// 自製 password 輸入元件
 import PasswordInput from './PasswordInput.vue'
 import { ApiError } from '@/api'
+// 自製格式審查
 import { isValidPassword, PASSWORD_RULE_HINT } from '@/utils/validators'
 
+/** 送出時交給父層的資料 */
 export interface PasswordPayload {
   currentPassword: string
   newPassword: string
 }
 
+// 修改密碼表單：前台個人資料、後台修改密碼、臨時密碼強制修改共用
 const props = withDefaults(
   defineProps<{
     title?: string
@@ -17,6 +22,7 @@ const props = withDefaults(
     submitLabel?: string
     /** 是否顯示「目前密碼」欄位（臨時密碼登入時由外部帶入，不必顯示） */
     requireCurrent?: boolean
+    /** 實際送出的動作由父層決定；丟出 ApiError 時表單會顯示錯誤訊息 */
     submit: (payload: PasswordPayload) => Promise<void>
   }>(),
   { title: '修改密碼', description: '', submitLabel: '更新密碼', requireCurrent: true },
@@ -27,12 +33,19 @@ const errors = ref<Record<string, string>>({})
 const loading = ref(false)
 
 function validate() {
+  // 以 next 暫時接收驗證錯誤的訊息，每次進來都是新的物件，就不會留著上一輪的錯誤
   const next: Record<string, string> = {}
   if (props.requireCurrent && !form.currentPassword) next.currentPassword = '請輸入目前密碼'
   if (!isValidPassword(form.newPassword)) next.newPassword = PASSWORD_RULE_HINT
   if (form.confirmPassword !== form.newPassword) next.confirmPassword = '兩次輸入的新密碼不一致'
   errors.value = next
-  return Object.keys(next).length === 0
+  return Object.keys(next).length === 0 // 都沒有錯誤會回傳 true
+}
+
+function resetForm() {
+  form.currentPassword = ''
+  form.newPassword = ''
+  form.confirmPassword = ''
 }
 
 async function onSubmit() {
@@ -40,8 +53,10 @@ async function onSubmit() {
   loading.value = true
   try {
     await props.submit({ currentPassword: form.currentPassword, newPassword: form.newPassword })
-    Object.assign(form, { currentPassword: '', newPassword: '', confirmPassword: '' })
+    // 成功後清空欄位，避免密碼留在畫面上
+    resetForm()
   } catch (err) {
+    // 後端回傳的欄位錯誤（例如目前密碼不正確）顯示在對應欄位下方
     if (err instanceof ApiError) errors.value = { form: err.message, ...err.fields }
   } finally {
     loading.value = false

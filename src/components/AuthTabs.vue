@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 登入 / 註冊頁上方的切換頁籤
 defineProps<{ active: 'login' | 'signup' }>()
 </script>
 

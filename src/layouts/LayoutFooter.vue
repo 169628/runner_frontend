@@ -1,3 +1,4 @@
+<!-- 全站頁尾（前台桌機版才顯示，手機版由底部 Tab Bar 取代） -->
 <template>
   <footer class="border-t border-line bg-bg">
     <div class="mx-auto flex max-w-[1440px] items-center justify-center gap-2.5 px-5 py-8 lg:px-20">

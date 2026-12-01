@@ -1,27 +1,74 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+// icon
 import { CalendarDays, ClipboardCheck, Users } from 'lucide-vue-next'
+// 自製元件
 import AdminPageHeader from '@/components/AdminPageHeader.vue'
 import SourceTag from '@/components/SourceTag.vue'
 import { getOverview } from '@/api'
+// 日期格式化
 import { formatDate, formatShortDateTime } from '@/utils/formatDateTime'
 import type { AdminOverview, CrawlLog } from '@/types'
 
 const data = ref<AdminOverview | null>(null)
-onMounted(async () => (data.value = await getOverview()))
 
-const logText = (log: CrawlLog) => {
+onMounted(async () => {
+  data.value = await getOverview()
+})
+
+/** 上方三張統計卡片 */
+const stats = computed(() => {
+  if (!data.value) return []
+  const { pendingEvents, publishedEvents, members } = data.value
+
+  return [
+    {
+      label: '待審核活動',
+      value: pendingEvents.total,
+      note: `其中 ${pendingEvents.fromScheduled} 筆來自自動匯入`,
+      icon: ClipboardCheck,
+      box: 'bg-warn-soft text-warn',
+    },
+    {
+      label: '已發布活動',
+      value: publishedEvents.total,
+      note: `本月新增 ${publishedEvents.addedThisMonth} 筆`,
+      icon: CalendarDays,
+      box: 'bg-accent-soft text-accent',
+    },
+    {
+      label: '會員數',
+      value: members.total,
+      note: `管理員 ${members.admins} 位`,
+      icon: Users,
+      box: 'bg-sleep-soft text-sleep-ink',
+    },
+  ]
+})
+
+/**
+ * 爬取紀錄的說明文字
+ * 例：「排程 · 抓取 5 筆，已送審」、「林管理 · 連線逾時」
+ */
+function logText(log: CrawlLog) {
+  // 排程觸發顯示「排程」，手動觸發顯示操作的管理員
   const who = log.trigger === 'SCHEDULED' ? '排程' : log.operator
+
   if (log.status === 'FAILED') return `${who} · ${log.failureReason}`
   if (log.status === 'NO_NEW') return `${who} · 無新活動`
   return `${who} · 抓取 ${log.fetchedCount} 筆，已送審`
 }
-const logTag = (log: CrawlLog) =>
-  log.status === 'FAILED'
-    ? { label: '爬取失敗', cls: 'bg-heart-soft text-danger' }
-    : log.trigger === 'SCHEDULED'
-      ? { label: '排程爬取', cls: 'bg-sleep-soft text-sleep-ink' }
-      : { label: '手動爬取', cls: 'bg-surface-2 text-ink-2' }
+
+/** 爬取紀錄右側的標籤：失敗優先顯示紅色，其次依觸發方式區分 */
+function logTag(log: CrawlLog) {
+  if (log.status === 'FAILED') {
+    return { label: '爬取失敗', cls: 'bg-heart-soft text-danger' }
+  }
+  if (log.trigger === 'SCHEDULED') {
+    return { label: '排程爬取', cls: 'bg-sleep-soft text-sleep-ink' }
+  }
+  return { label: '手動爬取', cls: 'bg-surface-2 text-ink-2' }
+}
 </script>
 
 <template>
@@ -33,13 +80,7 @@ const logTag = (log: CrawlLog) =>
 
   <template v-else>
     <div class="mt-8 grid gap-4 md:grid-cols-3">
-      <div
-        v-for="stat in [
-          { label: '待審核活動', value: data.pendingEvents.total, note: `其中 ${data.pendingEvents.fromScheduled} 筆來自自動匯入`, icon: ClipboardCheck, box: 'bg-warn-soft text-warn' },
-          { label: '已發布活動', value: data.publishedEvents.total, note: `本月新增 ${data.publishedEvents.addedThisMonth} 筆`, icon: CalendarDays, box: 'bg-accent-soft text-accent' },
-          { label: '會員數', value: data.members.total, note: `管理員 ${data.members.admins} 位`, icon: Users, box: 'bg-sleep-soft text-sleep-ink' },
-        ]" :key="stat.label" class="card p-6"
-      >
+      <div v-for="stat in stats" :key="stat.label" class="card p-6">
         <div class="flex items-start justify-between">
           <p class="mt-1.5 text-[13px] text-ink-2">{{ stat.label }}</p>
           <span class="flex size-[34px] items-center justify-center rounded-[10px]" :class="stat.box"><component :is="stat.icon" class="size-[18px]" /></span>

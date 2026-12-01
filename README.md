@@ -20,8 +20,17 @@ npm run dev            # http://localhost:5173
 
 ## Mock 模式
 
-目前還沒有後端，`.env` 預設 `VITE_USE_MOCK=true`：所有 API 請求由 `src/mock/adapter.ts`（axios adapter）回應，
-格式與 `pacer-實作計畫.md` §8 的 API 規格一致。假資料在記憶體中，重新整理頁面就會還原。
+後端還在開發中，`.env` 預設 `VITE_USE_MOCK=true`：所有 API 請求由 `src/mock/adapter.ts`（axios adapter）回應，假資料在記憶體中，重新整理頁面就會還原。
+
+API 格式以後端 Swagger（`http://localhost:3006/api-docs`）為準，mock 也照同樣格式回應；後端還沒做的 API 暫時依 `pacer-實作計畫.md` §8。
+
+| 後端已完成 | 前端串接位置 |
+| --- | --- |
+| `POST /auth/register` | `api/auth.ts` `signup`、`SignupView.vue` |
+| `POST /auth/login` | `api/auth.ts` `login`、`stores/user.ts` |
+| `POST /admin/crawl-jobs` | `api/admin.ts` `triggerCrawl`、後台 `EventsView.vue` |
+
+失敗回應統一為 `{ success: false, message, code }`，由 `api/request.ts` 轉成 `ApiError`。
 
 測試帳號（登入頁下方也有一鍵帶入）：
 
@@ -32,6 +41,8 @@ npm run dev            # http://localhost:5173
 | `bohan.h@yahoo.com.tw` | `Pcr-7K2q-9Xm` | 臨時密碼登入 → 強制修改密碼 |
 | 「使用 Google 帳號登入」 | — | Google 會員（張雅婷），已綁定 |
 
+註冊時 Gmail 信箱會被擋下（後端規則：Gmail 只能用 Google 登入），測試註冊請用其他網域。
+
 可以操作的狀態：
 
 - 個人基本資料按「綁定 Google 帳號」→ 健康分析、依訓練能力找賽事解鎖
@@ -39,7 +50,7 @@ npm run dev            # http://localhost:5173
 - 活動列表篩選到沒有結果 → 空狀態
 - 後台「手動爬取」→ 固定回傳失敗，展示爬取失敗 Modal
 
-串接後端時把 `VITE_USE_MOCK` 改成 `false`、設定 `VITE_API_BASE_URL` 即可，頁面程式不用改。
+串接後端時把 `VITE_USE_MOCK` 改成 `false`、設定 `VITE_API_BASE_URL`（預設 `http://localhost:3006`）。
 
 ## 路由
 
@@ -74,7 +85,7 @@ src/
 ├── components/        # 共用元件（卡片、Modal、表單、地圖、圖表）
 ├── composables/       # useNow
 ├── chart/             # ECharts 按需引入與圖表 option
-├── utils/             # cookie、日期 / 金額格式化、驗證、SweetAlert2 封裝
+├── utils/             # token 與使用者資料（localStorage）、日期 / 金額格式化、驗證、SweetAlert2 封裝
 └── types/             # API 型別
 ```
 
@@ -82,12 +93,14 @@ src/
 
 - 地圖目前是靜態底圖 + SVG 路線（`components/MapCanvas.vue`），之後換成 Leaflet / Google Maps 只需改這個元件。
 - 活動列表的排序參數 `sort` 在 API 規格中尚未定義，前端先以 `eventDate` / `-eventDate` 傳送。
-- API 規格寫的是後端設定 httpOnly cookie；`api/request.ts` 依 `ROUTE_TABLE` 帶 Bearer token 的機制保留給 mock 與非 httpOnly 的情況，httpOnly 時讀不到 token 就不會帶，靠 `withCredentials` 送 cookie。
+- 登入狀態：登入成功後，後端回傳的 token 與使用者資料都存在 localStorage（`utils/token.ts`、`utils/userStorage.ts`）。後端不提供 `GET /me`，重新整理頁面時由前端從 localStorage 讀回使用者資料；暱稱等資料變動時，`stores/user.ts` 會自動寫回。`api/request.ts` 除了 `ROUTE_TABLE` 列出的公開 API（註冊、登入）以外都會帶 `Authorization: Bearer <token>`，收到 401 時清除 token 並導回登入頁。
+- 註冊（A02）不發 token：註冊成功後導向登入頁並帶入 Email，使用者需再登入一次。
+- Google 登入 / 綁定：後端尚未完成。因為沒有 `GET /me`，用 Google 登入需要後端在 callback 一併提供使用者資料（格式待確認），目前 `AuthCallback.vue` 只處理「已登入後綁定 Google」；mock 模式直接回傳 token 與使用者資料。
 - 配色規範見 [COLOR_GUIDE.md](COLOR_GUIDE.md)。
 
 ## Docker
 
 ```bash
-docker build --build-arg VITE_API_BASE_URL=https://api.example.com/api/v1 -t pacer-frontend .
+docker build --build-arg VITE_API_BASE_URL=https://api.example.com -t pacer-frontend .
 docker run -p 8080:80 pacer-frontend
 ```

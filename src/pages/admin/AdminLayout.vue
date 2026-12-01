@@ -1,17 +1,24 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
+// icon
 import { CalendarDays, KeyRound, LayoutGrid, LogOut, Users } from 'lucide-vue-next'
+// 自製 Logo 元件
 import LogoMark from '@/components/LogoMark.vue'
 import { useUserStore } from '@/stores/user'
 
+// 管理後台的共用外框：左側選單 + 右側頁面內容
 const store = useUserStore()
 const router = useRouter()
 
+// 左側選單
 const menu = [
   { to: '/admin/dashboard', label: '總覽', icon: LayoutGrid },
   { to: '/admin/events', label: '活動管理', icon: CalendarDays },
   { to: '/admin/members', label: '會員與角色', icon: Users },
 ]
+
+// 「修改密碼」：手機版放在選單最後一項；桌機版藏起來（lg:hidden），改放在下方使用者區塊
+const navItems = [...menu, { to: '/admin/password', label: '修改密碼', icon: KeyRound }]
 
 async function logout() {
   await store.logout()
@@ -33,7 +40,7 @@ async function logout() {
       <nav class="flex gap-1 overflow-x-auto lg:flex-col">
         <p class="mb-1 hidden px-0 text-xs tracking-[1px] text-white/45 lg:block">管理</p>
         <RouterLink
-          v-for="item in [...menu, { to: '/admin/password', label: '修改密碼', icon: KeyRound }]"
+          v-for="item in navItems"
           :key="item.to"
           :to="item.to"
           class="flex shrink-0 items-center gap-3 rounded-[10px] px-3 py-[11px] text-sm text-white/70 transition-colors hover:bg-white/5 hover:text-white"

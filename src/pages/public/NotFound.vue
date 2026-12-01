@@ -1,6 +1,9 @@
 <script setup lang="ts">
+// icon
 import { SearchX } from 'lucide-vue-next'
 import LayoutHeader from '@/layouts/LayoutHeader.vue'
+
+// 404：網址沒有對到任何路由時顯示
 </script>
 
 <template>

@@ -1,28 +1,50 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-const props = withDefaults(defineProps<{ totalPages: number; size?: 'md' | 'sm' }>(), { size: 'md' })
+// 分頁器：用 v-model 綁定目前頁碼
+const props = withDefaults(
+  defineProps<{
+    totalPages: number
+    /** md：圓形按鈕（前台）；sm：小方塊（後台表格） */
+    size?: 'md' | 'sm'
+  }>(),
+  { size: 'md' },
+)
 const page = defineModel<number>({ required: true })
 
-/** 1 2 3 … 8：頭、尾、目前頁前後各一頁 */
+/**
+ * 要顯示的頁碼，例如 1 2 3 … 8
+ * 規則：前 3 頁、最後一頁、目前頁前後各一頁；中間跳號的地方補「…」
+ */
 const items = computed(() => {
   const total = props.totalPages
-  const pages = new Set([1, 2, 3, page.value - 1, page.value, page.value + 1, total])
-  const sorted = [...pages].filter((p) => p >= 1 && p <= total).sort((a, b) => a - b)
+
+  // 用 Set 去除重複的頁碼（例如目前在第 2 頁時，1、2、3 會重複）
+  const candidates = new Set([1, 2, 3, page.value - 1, page.value, page.value + 1, total])
+
+  // 去掉超出範圍的頁碼，再由小到大排序
+  const sorted = [...candidates].filter((p) => p >= 1 && p <= total).sort((a, b) => a - b)
+
   const result: (number | '…')[] = []
   sorted.forEach((p, i) => {
-    if (i > 0 && p - sorted[i - 1] > 1) result.push('…')
+    const prev = sorted[i - 1]
+    // 跟前一個頁碼不連續，中間補「…」
+    if (i > 0 && p - prev > 1) result.push('…')
     result.push(p)
   })
   return result
 })
 
-const go = (p: number) => {
+/** 換頁（超出範圍時不動作） */
+function go(p: number) {
   if (p >= 1 && p <= props.totalPages) page.value = p
 }
-const box = computed(() =>
-  props.size === 'md' ? 'size-10 rounded-full text-sm' : 'h-8 min-w-8 px-2 rounded-lg text-[13px]',
-)
+
+// 依尺寸決定按鈕樣式
+const box = computed(() => {
+  if (props.size === 'md') return 'size-10 rounded-full text-sm'
+  return 'h-8 min-w-8 px-2 rounded-lg text-[13px]'
+})
 </script>
 
 <template>

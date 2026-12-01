@@ -1,21 +1,39 @@
 <script setup lang="ts">
 import { onBeforeUnmount, watch } from 'vue'
 
-const props = withDefaults(defineProps<{ open: boolean; width?: string }>(), { width: 'max-w-[440px]' })
+// 通用彈窗：只負責遮罩、動畫、ESC 關閉與鎖住背景捲動，內容由 default slot 決定
+const props = withDefaults(
+  defineProps<{
+    open: boolean
+    /** 彈窗最大寬度（Tailwind class） */
+    width?: string
+  }>(),
+  { width: 'max-w-[440px]' },
+)
 const emit = defineEmits<{ close: [] }>()
 
-const onKey = (e: KeyboardEvent) => e.key === 'Escape' && emit('close')
+/** 按下 ESC 關閉彈窗 */
+function onKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') emit('close')
+}
 
 watch(
   () => props.open,
   (open) => {
+    // 彈窗開著的時候，背後的頁面不能捲動
     document.body.style.overflow = open ? 'hidden' : ''
-    if (open) window.addEventListener('keydown', onKey)
-    else window.removeEventListener('keydown', onKey)
+
+    // 只有開著的時候才需要監聽鍵盤
+    if (open) {
+      window.addEventListener('keydown', onKey)
+    } else {
+      window.removeEventListener('keydown', onKey)
+    }
   },
   { immediate: true },
 )
 
+// 彈窗還開著就換頁時，也要把狀態還原
 onBeforeUnmount(() => {
   document.body.style.overflow = ''
   window.removeEventListener('keydown', onKey)

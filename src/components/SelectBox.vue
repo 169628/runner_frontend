@@ -1,11 +1,15 @@
 <script setup lang="ts" generic="T extends string">
 import type { Component } from 'vue'
+// icon
 import { ChevronDown } from 'lucide-vue-next'
 
+// 表單用的下拉選單（原生 <select> 加上 Pacer 的外框樣式）
 withDefaults(
   defineProps<{
     options: { value: T; label: string }[]
+    /** 有給的話會多一個值為空字串的選項，例如「全部縣市」 */
     placeholder?: string
+    /** 左側圖示 */
     icon?: Component
     error?: boolean
     disabled?: boolean
@@ -13,6 +17,8 @@ withDefaults(
   }>(),
   { placeholder: '', icon: undefined, error: false, disabled: false, size: 'md' },
 )
+
+// 空字串代表還沒選
 const model = defineModel<T | ''>({ default: '' })
 </script>
 

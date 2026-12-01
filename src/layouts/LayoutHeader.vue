@@ -1,9 +1,12 @@
 <script setup lang="ts">
+// 自製 Logo 元件
 import LogoMark from '@/components/LogoMark.vue'
 import { useUserStore } from '@/stores/user'
 
+// 全站頁首：Logo、導覽連結（桌機版）、右上角頭像
 const store = useUserStore()
 
+// 前台導覽連結（手機版改用 LayoutTabBar，內容要一致）
 const links = [
   { to: '/events', label: '活動探索' },
   { to: '/routes', label: '路線推薦' },

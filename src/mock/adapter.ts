@@ -3,6 +3,7 @@ import { AxiosError, type AxiosAdapter, type AxiosResponse, type InternalAxiosRe
 import dayjs from 'dayjs'
 import type {
   AdminEventDetail,
+  ApiErrorBody,
   AdminEventPayload,
   AdminEventRow,
   DistanceBucket,
@@ -15,11 +16,12 @@ import type {
   User,
 } from '@/types'
 import { daysUntil, isWithinRange, registrationBadge } from '@/utils/timeComparison'
-import { isValidHttpsUrl, isValidPassword } from '@/utils/validators'
+import { isGmail, isValidHttpsUrl, isValidPassword, PASSWORD_RULE_HINT } from '@/utils/validators'
 import { crawlLogs, events, MOCK_NOW, users, type MockUser } from './db'
 import { buildHealthAnalysis } from './health'
 import { findRoutes } from './routes'
 
+/** 假後端丟出的錯誤，最後會被轉成跟真實 API 一樣格式的錯誤回應 */
 class MockError extends Error {
   constructor(
     public status: number,
@@ -31,81 +33,143 @@ class MockError extends Error {
   }
 }
 
+/** 每個假 API 收到的資料 */
 interface Ctx {
+  /** 路徑參數，例如 /events/:id 的 id */
   params: string[]
   query: Record<string, string>
   body: Record<string, unknown>
+  /** 依 Authorization header 找出的目前登入者，沒帶 token 是 null */
   me: MockUser | null
 }
 
 type Handler = (ctx: Ctx) => unknown | Promise<unknown>
 
+// 所有註冊過的假 API
 const routes: { method: string; pattern: RegExp; handler: Handler; delay?: number }[] = []
-const on = (method: string, path: string, handler: Handler, delay?: number) => {
+
+/**
+ * 註冊一個假 API
+ * 例：on('GET', '/events/:id', handler) → 路徑會轉成正則 ^/events/([^/]+)$
+ * @param delay 模擬的回應時間（毫秒），沒給預設 250ms
+ */
+function on(method: string, path: string, handler: Handler, delay?: number) {
   const pattern = new RegExp(`^${path.replace(/:\w+/g, '([^/]+)')}$`)
   routes.push({ method, pattern, handler, delay })
 }
 
-const ok = (data: unknown, meta?: unknown) => ({ success: true, data, ...(meta ? { meta } : {}) })
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+/** 成功回應的格式（對應 API 規格）：{ success: true, data, meta? } */
+function ok(data: unknown, meta?: unknown) {
+  if (meta) return { success: true, data, meta }
+  return { success: true, data }
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
 
 // ---------- 共用 ----------
 
-const toPublicUser = ({ password: _p, tempPassword: _t, ...user }: MockUser): User => user
+/** 轉成後端規格的使用者資料（不含 id、密碼） */
+function toPublicUser(user: MockUser): User {
+  return {
+    nickname: user.nickname,
+    email: user.email,
+    role: user.role,
+    hasOauth: user.google.linked,
+    mustChangePassword: user.mustChangePassword,
+    createdAt: user.createdAt,
+  }
+}
 
-const requireUser = (ctx: Ctx) => {
+/** 需要登入：沒登入回 401 */
+function requireUser(ctx: Ctx) {
   if (!ctx.me) throw new MockError(401, 'UNAUTHORIZED', '請先登入')
   return ctx.me
 }
-const requireAdmin = (ctx: Ctx) => {
+
+/** 需要管理員：一般會員回 403 */
+function requireAdmin(ctx: Ctx) {
   const me = requireUser(ctx)
   if (me.role !== 'ADMIN') throw new MockError(403, 'FORBIDDEN', '權限不足')
   return me
 }
-const requireGoogle = (ctx: Ctx) => {
+
+/** 需要綁定 Google：沒綁定回 403 GOOGLE_NOT_LINKED */
+function requireGoogle(ctx: Ctx) {
   const me = requireUser(ctx)
   if (!me.google.linked) throw new MockError(403, 'GOOGLE_NOT_LINKED', '尚未綁定 Google 帳號')
   return me
 }
 
-const findEvent = (id: string) => {
+function findEvent(id: string) {
   const event = events.find((e) => e.id === Number(id))
   if (!event) throw new MockError(404, 'NOT_FOUND', '找不到這場賽事')
   return event
 }
 
-const paginate = <T>(list: T[], page = 1, pageSize = 8) => ({
-  data: list.slice((page - 1) * pageSize, page * pageSize),
-  meta: { page, pageSize, total: list.length, totalPages: Math.max(1, Math.ceil(list.length / pageSize)) },
-})
+/** 分頁：回傳這一頁的資料與分頁資訊 */
+function paginate<T>(list: T[], page = 1, pageSize = 8) {
+  const start = (page - 1) * pageSize
+  const end = page * pageSize
+  // 至少 1 頁（沒有資料時也顯示第 1 頁）
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize))
 
-const csv = (v?: string) => (v ? v.split(',').filter(Boolean) : [])
+  return {
+    data: list.slice(start, end),
+    meta: { page, pageSize, total: list.length, totalPages },
+  }
+}
 
-const inBucket = (km: number, bucket: DistanceBucket) =>
-  ({
-    LE_5K: km <= 5,
-    K6_10: km > 5 && km <= 10,
-    K11_21: km > 10 && km <= 21.1,
-    K22_42: km > 21.1 && km <= 42.2,
-    ULTRA: km > 42.2,
-  })[bucket]
+/** 逗號分隔的 query 轉陣列：'A,B' → ['A', 'B']；沒有值回傳空陣列 */
+function csv(value?: string) {
+  if (!value) return []
+  return value.split(',').filter(Boolean)
+}
 
-const toSummary = (e: AdminEventDetail): EventSummary => ({
-  id: e.id,
-  name: e.name,
-  category: e.category,
-  county: e.county,
-  district: e.district,
-  eventDate: e.eventDate,
-  registrationEnd: e.registrationEnd,
-  distancesKm: e.divisions.map((d) => d.distanceKm),
-  badge: registrationBadge(e.registrationEnd, new Date(MOCK_NOW)),
-  coverUrl: e.coverUrl,
-})
+/** 判斷某個距離（km）是否屬於某個距離區間 */
+function inBucket(km: number, bucket: DistanceBucket) {
+  switch (bucket) {
+    case 'LE_5K':
+      return km <= 5
+    case 'K6_10':
+      return km > 5 && km <= 10
+    case 'K11_21':
+      return km > 10 && km <= 21.1 // 半馬 21.0975 km
+    case 'K22_42':
+      return km > 21.1 && km <= 42.2 // 全馬 42.195 km
+    case 'ULTRA':
+      return km > 42.2
+  }
+}
 
-const nowIso = () => dayjs(MOCK_NOW).add(dayjs().diff(dayjs().startOf('day'), 'second'), 'second').format()
+/** 後台完整活動資料 → 前台列表卡片需要的欄位 */
+function toSummary(e: AdminEventDetail): EventSummary {
+  return {
+    id: e.id,
+    name: e.name,
+    category: e.category,
+    county: e.county,
+    district: e.district,
+    eventDate: e.eventDate,
+    registrationEnd: e.registrationEnd,
+    distancesKm: e.divisions.map((d) => d.distanceKm),
+    badge: registrationBadge(e.registrationEnd, new Date(MOCK_NOW)),
+    coverUrl: e.coverUrl,
+  }
+}
 
-const validateEvent = (body: Partial<AdminEventPayload>) => {
+/**
+ * 假資料的「現在時間」：日期固定是 MOCK_NOW 那天，時分秒用真實時間
+ * 這樣新增的資料日期跟設計稿一致，排序時又會排在最新
+ */
+function nowIso() {
+  const secondsSinceMidnight = dayjs().diff(dayjs().startOf('day'), 'second')
+  return dayjs(MOCK_NOW).add(secondsSinceMidnight, 'second').format()
+}
+
+/** 新增 / 編輯活動的必填欄位檢查，有錯就回 400 VALIDATION_ERROR */
+function validateEvent(body: Partial<AdminEventPayload>) {
   const fields: Record<string, string> = {}
   if (!body.name?.trim()) fields.name = '請輸入活動名稱'
   if (!body.category) fields.category = '請選擇分類'
@@ -119,9 +183,23 @@ const validateEvent = (body: Partial<AdminEventPayload>) => {
 
 // ---------- A02–A10 認證與會員 ----------
 
+// 註冊、登入的回應與錯誤代碼對照後端 Swagger
 on('POST', '/auth/register', ({ body }) => {
   const { nickname, email, password } = body as Record<string, string>
-  if (users.some((u) => u.email === email)) throw new MockError(409, 'EMAIL_TAKEN', '此 Email 已被註冊')
+
+  if (!nickname || !email || !password) {
+    throw new MockError(400, 'VALIDATION_ERROR', 'email、nickname、password 為必填')
+  }
+  if (isGmail(email)) {
+    throw new MockError(400, 'GOOGLE_ACCOUNT', '此為 Gmail 帳號，請使用 Google 登入')
+  }
+  if (!isValidPassword(password)) {
+    throw new MockError(400, 'INVALID_PASSWORD', '密碼需為 8～72 字，且至少包含一個英文字母與一個數字')
+  }
+  if (users.some((u) => u.email === email)) {
+    throw new MockError(409, 'EMAIL_EXISTS', '此 Email 已被註冊')
+  }
+
   const user: MockUser = {
     id: Math.max(...users.map((u) => u.id)) + 1,
     nickname,
@@ -135,39 +213,51 @@ on('POST', '/auth/register', ({ body }) => {
     tempPassword: null,
   }
   users.push(user)
-  return ok({ user: toPublicUser(user), token: `mock-${user.id}` })
+  // 後端的 id 是字串
+  return ok({ id: String(user.id), email: user.email, nickname: user.nickname })
 })
 
 on('POST', '/auth/login', ({ body }) => {
   const { email, password } = body as Record<string, string>
   const user = users.find((u) => u.email === email)
+
+  // Google 帳號沒有密碼，要用 Google 登入
+  if (user?.authProvider === 'GOOGLE') {
+    throw new MockError(401, 'GOOGLE_ACCOUNT', '此為 Gmail 帳號，請使用 Google 登入')
+  }
+
   if (user?.tempPassword && user.tempPassword === password) {
     user.mustChangePassword = true
   } else if (!user || !user.password || user.password !== password) {
     throw new MockError(401, 'INVALID_CREDENTIALS', '帳號或密碼錯誤')
   }
-  return ok({ user: toPublicUser(user), token: `mock-${user.id}` })
+
+  return ok({ message: 'Login successful', token: `mock-${user.id}`, user: toPublicUser(user) })
 })
 
 on('POST', '/auth/logout', () => ok(null))
 
-// Google OAuth 在真實環境是瀏覽器 302 導向；mock 直接完成登入 / 綁定並回傳要導去的前端路徑
+/**
+ * Google OAuth 在真實環境是瀏覽器 302 導向；mock 直接完成登入 / 綁定，
+ * 回傳 token、使用者資料（格式同 /auth/login）與完成後要導去的前端路徑
+ */
 on(
   'POST',
   '/auth/google/mock',
   (ctx) => {
+    // 綁定：把目前登入者標記為已綁定 Google
     if (ctx.body.intent === 'BIND') {
       const me = requireUser(ctx)
       me.google = { linked: true, email: 'chen.run@gmail.com', needsReauth: false }
-      return ok({ redirect: '/auth/callback?status=success&redirect=/profile', token: `mock-${me.id}` })
+      return ok({ redirect: '/profile', token: `mock-${me.id}`, user: toPublicUser(me) })
     }
+
+    // 登入：固定以 Google 會員「張雅婷」登入
     const user = users.find((u) => u.email === 'yating.c@gmail.com')!
-    return ok({ redirect: '/auth/callback?status=success&redirect=/events', token: `mock-${user.id}` })
+    return ok({ redirect: '/events', token: `mock-${user.id}`, user: toPublicUser(user) })
   },
   600,
 )
-
-on('GET', '/me', (ctx) => ok(toPublicUser(requireUser(ctx))))
 
 on('PATCH', '/me', (ctx) => {
   const me = requireUser(ctx)
@@ -186,7 +276,7 @@ on('PUT', '/me/password', (ctx) => {
   if (current !== currentPassword)
     throw new MockError(400, 'WRONG_PASSWORD', '目前密碼不正確', { currentPassword: '目前密碼不正確' })
   if (!isValidPassword(newPassword))
-    throw new MockError(400, 'VALIDATION_ERROR', '欄位格式錯誤', { newPassword: '至少 8 碼，需包含英文與數字' })
+    throw new MockError(400, 'VALIDATION_ERROR', '欄位格式錯誤', { newPassword: PASSWORD_RULE_HINT })
   if (newPassword === currentPassword)
     throw new MockError(400, 'VALIDATION_ERROR', '欄位格式錯誤', { newPassword: '新密碼不可與目前密碼相同' })
   me.password = newPassword
@@ -380,27 +470,33 @@ on('POST', '/admin/uploads/event-cover', (ctx) => {
   return ok({ uploadUrl: 'mock://upload', fileUrl: '', expiresIn: 300 })
 })
 
-// 手動爬取：mock 固定回傳失敗，用來展示「爬取失敗」Modal
+// 手動爬取：回應格式對照後端 Swagger；mock 固定回傳失敗，用來展示「爬取失敗」Modal
 on(
   'POST',
   '/admin/crawl-jobs',
   (ctx) => {
     const me = requireAdmin(ctx)
-    const startedAt = nowIso()
-    const job = {
-      id: Math.max(...crawlLogs.map((l) => l.id)) + 1,
-      trigger: 'MANUAL' as const,
+    const id = Math.max(...crawlLogs.map((l) => l.id)) + 1
+
+    // 寫一筆紀錄到後台總覽的爬取紀錄
+    crawlLogs.unshift({
+      id,
+      trigger: 'MANUAL',
       operator: me.nickname,
-      startedAt,
-      finishedAt: dayjs(startedAt).add(30, 'second').format(),
-      status: 'FAILED' as const,
+      startedAt: nowIso(),
+      status: 'FAILED',
       fetchedCount: 0,
       submittedCount: 0,
-      sourceName: '運動筆記',
-      failureReason: '連線逾時（超過 30 秒未回應）',
-    }
-    crawlLogs.unshift({ ...job, failureReason: '連線逾時，未抓取任何活動' })
-    return ok(job)
+      failureReason: '連線逾時，未抓取任何活動',
+    })
+
+    return ok({
+      jobId: String(id),
+      status: 'FAILED',
+      summary: { fetchedCount: 0, submittedCount: 0, skippedCount: 0 },
+      insertedEvents: [],
+      skippedEvents: [],
+    })
   },
   1500,
 )
@@ -453,44 +549,73 @@ on('POST', '/admin/users/:id/temp-password', (ctx) => {
 
 // ---------- adapter ----------
 
-const currentUser = (config: InternalAxiosRequestConfig) => {
+/**
+ * 從 Authorization header 找出目前登入者
+ * mock 的 token 格式是 'mock-使用者id'，例如 'Bearer mock-1024'
+ */
+function currentUser(config: InternalAxiosRequestConfig) {
   const auth = String(config.headers?.Authorization ?? '')
   const id = Number(auth.replace('Bearer mock-', ''))
   return users.find((u) => u.id === id) ?? null
 }
 
+/** 把 axios 的 params 轉成字串物件，空值（undefined、null、''）不放進去 */
+function toQuery(params: Record<string, unknown> = {}) {
+  const query: Record<string, string> = {}
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') query[key] = String(value)
+  })
+  return query
+}
+
+/** axios 送出時已經把 body 轉成 JSON 字串，這裡轉回物件 */
+function toBody(data: unknown) {
+  if (typeof data === 'string') return JSON.parse(data || '{}')
+  return data ?? {}
+}
+
+/**
+ * axios 的 adapter：取代真正發出 HTTP 請求的那一步
+ * 找到對應的假 API → 模擬延遲 → 執行 → 包成 axios 的回應格式
+ */
 export const mockAdapter: AxiosAdapter = async (config) => {
   const url = new URL(config.url ?? '', 'http://mock')
   const method = (config.method ?? 'get').toUpperCase()
   const route = routes.find((r) => r.method === method && r.pattern.test(url.pathname))
 
-  const respond = (status: number, data: unknown): AxiosResponse => ({
-    data,
-    status,
-    statusText: String(status),
-    headers: {},
-    config,
-  })
+  /** 組成 axios 的回應物件 */
+  function respond(status: number, data: unknown): AxiosResponse {
+    return { data, status, statusText: String(status), headers: {}, config }
+  }
 
+  // 模擬網路延遲，才看得到載入中的畫面
   await sleep(route?.delay ?? 250)
 
   try {
     if (!route) throw new MockError(404, 'NOT_FOUND', `Mock 尚未實作 ${method} ${url.pathname}`)
-    const query: Record<string, string> = {}
-    Object.entries(config.params ?? {}).forEach(([k, v]) => {
-      if (v !== undefined && v !== null && v !== '') query[k] = String(v)
-    })
-    const body = typeof config.data === 'string' ? JSON.parse(config.data || '{}') : (config.data ?? {})
+
+    // 正則的第 1 個以後的比對結果就是路徑參數
     const params = url.pathname.match(route.pattern)!.slice(1)
-    const result = await route.handler({ params, query, body, me: currentUser(config) })
-    // 回傳深拷貝，避免頁面直接改到假資料庫
-    return respond(method === 'POST' ? 201 : 200, structuredClone(result))
-  } catch (err) {
-    if (!(err instanceof MockError)) throw err
-    const response = respond(err.status, {
-      success: false,
-      error: { code: err.code, message: err.message, ...(err.fields ? { fields: err.fields } : {}) },
+    const result = await route.handler({
+      params,
+      query: toQuery(config.params),
+      body: toBody(config.data),
+      me: currentUser(config),
     })
+
+    // 回傳深拷貝，避免頁面直接改到假資料庫
+    const status = method === 'POST' ? 201 : 200
+    return respond(status, structuredClone(result))
+  } catch (err) {
+    // 不是 MockError 代表假 API 本身寫錯了，直接丟出去方便除錯
+    if (!(err instanceof MockError)) throw err
+
+    // 後端規格：{ success: false, message, code }
+    const body: ApiErrorBody = { success: false, message: err.message, code: err.code }
+    if (err.fields) body.fields = err.fields
+
+    // 跟真實 API 失敗時一樣，丟出帶有 response 的 AxiosError，request.ts 的攔截器會轉成 ApiError
+    const response = respond(err.status, body)
     throw new AxiosError(err.message, String(err.status), config, null, response)
   }
 }

@@ -1,22 +1,36 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
+// icon
 import { TriangleAlert } from 'lucide-vue-next'
 import BaseModal from './BaseModal.vue'
 
+// 確認彈窗（例如刪除前再確認一次）：圖示 + 標題 + 說明 + 取消 / 確認按鈕
 withDefaults(
   defineProps<{
     open: boolean
     title: string
     description?: string
+    /** 標題上方的圖示，預設是警告三角形 */
     icon?: Component
     confirmLabel?: string
+    /** 確認按鈕文字前的圖示 */
     confirmIcon?: Component
     cancelLabel?: string
     /** danger：紅色確認鈕（刪除）；primary：綠色確認鈕 */
     variant?: 'danger' | 'primary'
+    /** 處理中：確認按鈕停用並顯示「處理中…」 */
     loading?: boolean
   }>(),
-  { description: '', icon: () => TriangleAlert, confirmLabel: '確認', confirmIcon: undefined, cancelLabel: '取消', variant: 'danger', loading: false },
+  {
+    description: '',
+    // 元件型別的預設值要用函式回傳
+    icon: () => TriangleAlert,
+    confirmLabel: '確認',
+    confirmIcon: undefined,
+    cancelLabel: '取消',
+    variant: 'danger',
+    loading: false,
+  },
 )
 const emit = defineEmits<{ close: []; confirm: [] }>()
 </script>

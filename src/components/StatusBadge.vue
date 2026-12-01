@@ -1,8 +1,18 @@
 <script setup lang="ts">
+/** 標籤顏色 */
 export type BadgeTone = 'accent' | 'warn' | 'danger' | 'muted' | 'sleep'
 
-withDefaults(defineProps<{ tone?: BadgeTone; dot?: boolean }>(), { tone: 'accent', dot: true })
+// 通用狀態標籤（膠囊形狀，左側可加一個小圓點），文字由 default slot 決定
+withDefaults(
+  defineProps<{
+    tone?: BadgeTone
+    /** 是否顯示左側小圓點 */
+    dot?: boolean
+  }>(),
+  { tone: 'accent', dot: true },
+)
 
+// 每種顏色對應的 class：box 是外框底色與文字色，dot 是小圓點顏色
 const TONES: Record<BadgeTone, { box: string; dot: string }> = {
   accent: { box: 'bg-accent-soft text-accent', dot: 'bg-accent' },
   warn: { box: 'bg-warn-soft text-warn-ink', dot: 'bg-warn' },
