@@ -39,23 +39,30 @@ export interface PageMeta {
   totalPages: number
 }
 
-/** 後端規格：登入（/auth/login）回傳的使用者資料 */
+/** 後端規格：使用者的 Google 綁定狀態 */
+export interface UserGoogle {
+  /** 是否已連結 Google 帳號（健康分析、依訓練能力找賽事需要） */
+  linked: boolean
+  email: string | null
+  /** Google 授權過期，需要重新綁定 */
+  needsReauth: boolean
+}
+
+/**
+ * 後端規格：使用者資料（components.schemas.User）
+ * 註冊、登入、GET /me、PATCH /me 都回傳這個格式
+ */
 export interface User {
+  id: number
   nickname: string
   email: string
   role: Role
-  /** 是否已連結 Google 帳號（健康分析、依訓練能力找賽事需要） */
-  hasOauth: boolean
+  /** 帳號類型：PASSWORD 帳密註冊；GOOGLE 用 Google 註冊（沒有密碼，不能改密碼） */
+  authProvider: AuthProvider
+  google: UserGoogle
   /** 臨時密碼登入，需要先設定新密碼 */
   mustChangePassword: boolean
   createdAt: string
-}
-
-/** 後端規格：註冊（/auth/register）回傳的資料，註冊不會發 token */
-export interface SignupResult {
-  id: string
-  email: string
-  nickname: string
 }
 
 /** 後端規格：登入（/auth/login）回傳的資料 */
@@ -63,6 +70,12 @@ export interface LoginResult {
   message: string
   token: string
   user: User
+}
+
+/** 後端規格：修改密碼（PUT /me/password）回傳的資料；舊 token 會全部失效，要換成這裡的新 token */
+export interface ChangePasswordResult {
+  mustChangePassword: boolean
+  token: string
 }
 
 export interface Division {

@@ -126,7 +126,9 @@ export function updateUserRole(id: number, role: Role) {
 }
 
 /**
- * 為會員產生臨時密碼（A27）：會員下次登入後會被要求設定新密碼
+ * 為會員產生臨時密碼（POST /admin/users/{id}/temp-password，後端已完成）
+ * 會員下次登入後會被要求設定新密碼；臨時密碼只會出現這一次
+ * 失敗代碼：400 NO_PASSWORD_ACCOUNT（Google 會員沒有密碼）、404 NOT_FOUND
  */
 export function createTempPassword(id: number) {
   return request

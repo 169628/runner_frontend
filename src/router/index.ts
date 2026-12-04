@@ -106,7 +106,11 @@ router.afterEach((to) => {
 
 // 任何 API 回 401（token 失效）時：清掉登入狀態，導回登入頁
 setUnauthorizedHandler(() => {
-  useUserStore().clear()
+  const store = useUserStore()
+  // 進站時 GET /me 回 401：由路由守衛自己導去登入頁（才能帶上原本要去的頁面）
+  if (!store.checked) return
+
+  store.clear()
 
   const current = router.currentRoute.value
   if (current.name !== 'login') {

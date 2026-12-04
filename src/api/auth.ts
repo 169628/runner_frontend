@@ -1,18 +1,18 @@
 // A02–A06 認證
 import request, { USE_MOCK } from './request'
-import type { ApiSuccess, LoginResult, SignupResult, User } from '@/types'
+import type { ApiSuccess, LoginResult, User } from '@/types'
 
 /**
  * 註冊（POST /auth/register，後端已完成）
- * 只回傳 { id, email, nickname }，不發 token；使用者要再登入一次
+ * 回傳完整的 User，但不發 token；使用者要再登入一次
  * 失敗代碼：
- * 1. 400 VALIDATION_ERROR：缺少必填欄位或格式錯誤
+ * 1. 400 VALIDATION_ERROR：缺少必填欄位、格式錯誤，或暱稱不是 2～20 字
  * 2. 400 GOOGLE_ACCOUNT：Gmail 帳號不能用帳密註冊，要用 Google 登入
  * 3. 400 INVALID_PASSWORD：密碼需 8～72 字，且包含英文與數字
  * 4. 409 EMAIL_EXISTS：Email 已被註冊
  */
 export function signup(body: { nickname: string; email: string; password: string }) {
-  return request.post<ApiSuccess<SignupResult>>('/auth/register', body).then((res) => res.data.data)
+  return request.post<ApiSuccess<User>>('/auth/register', body).then((res) => res.data.data)
 }
 
 /**
@@ -23,13 +23,6 @@ export function signup(body: { nickname: string; email: string; password: string
  */
 export function login(body: { email: string; password: string }) {
   return request.post<ApiSuccess<LoginResult>>('/auth/login', body).then((res) => res.data.data)
-}
-
-/**
- * 登出（A04，後端尚未完成）
- */
-export function logout() {
-  return request.post('/auth/logout')
 }
 
 /**

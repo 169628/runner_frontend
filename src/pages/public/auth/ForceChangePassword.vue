@@ -5,7 +5,6 @@ import { ShieldCheck, User } from 'lucide-vue-next'
 import LogoMark from '@/components/LogoMark.vue'
 // 自製修改密碼表單
 import PasswordForm, { type PasswordPayload } from '@/components/PasswordForm.vue'
-import { changePassword } from '@/api'
 import { homeOf } from '@/router'
 import { useUserStore } from '@/stores/user'
 // 自製提示框
@@ -19,11 +18,9 @@ async function submit({ currentPassword, newPassword }: PasswordPayload) {
   // 剛登入時 store 有暫存臨時密碼，就不必請使用者再輸入一次；
   // 重新整理後暫存會消失，這時表單會顯示「目前密碼」欄位讓使用者自己填
   const current = store.tempPassword ?? currentPassword
-  await changePassword({ currentPassword: current, newPassword })
 
-  // 改完密碼：清掉暫存，並更新使用者狀態，守衛才會放行到其他頁面
-  store.tempPassword = null
-  if (store.user) store.user.mustChangePassword = false
+  // store 會換上新 token、清掉暫存，並把 mustChangePassword 改成 false，守衛才會放行到其他頁面
+  await store.changePassword(current, newPassword)
 
   swalHandler.success('新密碼設定完成')
   await router.replace(homeOf(store.user?.role ?? 'USER'))

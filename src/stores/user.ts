@@ -8,14 +8,14 @@ import type { User } from '@/types'
 
 /**
  * 目前登入者的狀態
- * 後端沒有 GET /me，所以登入時把後端回傳的 user 存進 localStorage；
- * 重新整理頁面後，由 router 守衛呼叫 ensureChecked() 從 localStorage 讀回來
+ * 重新整理頁面後，由 router 守衛呼叫 ensureChecked()，用 token 打 GET /me 查回使用者；
+ * localStorage 也存一份使用者資料，只在後端連不上時暫時沿用
  */
 export const useUserStore = defineStore('currentUser', () => {
   // ---------- state ----------
 
   const user = ref<User | null>(null)
-  /** 已從 localStorage 讀回登入狀態（只需要讀一次） */
+  /** 已確認過登入狀態（只需要確認一次） */
   const checked = ref(false)
   /** 臨時密碼登入時暫存，強制修改密碼頁要當作 currentPassword 送出；只放記憶體 */
   const tempPassword = ref<string | null>(null)
@@ -27,8 +27,10 @@ export const useUserStore = defineStore('currentUser', () => {
   const role = computed(() => user.value?.role ?? null)
   /** 頭像上顯示的字：取暱稱最後一個字，例如「陳小跑」→「跑」 */
   const initial = computed(() => user.value?.nickname.slice(-1) ?? '')
-  /** 已連結 Google 帳號（後端的 hasOauth） */
-  const googleLinked = computed(() => !!user.value?.hasOauth)
+  /** 已連結 Google 帳號 */
+  const googleLinked = computed(() => !!user.value?.google?.linked)
+  /** 用 Google 註冊的帳號沒有密碼，不能修改密碼 */
+  const hasPassword = computed(() => user.value?.authProvider !== 'GOOGLE')
 
   // user 有任何變動（例如改暱稱、改完密碼、綁定 Google）就同步寫回 localStorage，
   // deep: true 才能偵測到 user.value.nickname 這種物件內部的修改
@@ -53,22 +55,40 @@ export const useUserStore = defineStore('currentUser', () => {
     checked.value = true
   }
 
-  /** 進路由前確認登入狀態：從 localStorage 讀回 token 與使用者資料 */
-  async function ensureChecked() {
-    // 已經讀過就直接回傳
-    if (checked.value) return user.value
-    checked.value = true
-
+  /** 用 token 向後端查回目前登入者 */
+  async function restore() {
     const token = getToken()
-    const storedUser = getStoredUser()
-
-    // token 和使用者資料要同時存在才算登入；只剩其中一個（例如舊版只存了 token）就當作沒登入
-    if (token && storedUser) {
-      user.value = storedUser
-    } else {
+    if (!token) {
       clear()
+      return null
+    }
+
+    try {
+      user.value = await api.getMe()
+    } catch (err) {
+      if (err instanceof api.ApiError && err.status === 401) {
+        // token 失效或帳號已被刪除：當作沒登入
+        clear()
+      } else {
+        // 後端連不上（斷網、500）：先沿用上次存的使用者資料，不要把人登出
+        user.value = getStoredUser()
+      }
     }
     return user.value
+  }
+
+  // 同一時間可能有多個地方呼叫 ensureChecked()，共用同一個請求
+  let checking: Promise<User | null> | null = null
+
+  /** 進路由前確認登入狀態（整個頁面生命週期只查一次） */
+  async function ensureChecked() {
+    if (checked.value) return user.value
+    if (!checking) {
+      checking = restore().finally(() => {
+        checked.value = true
+      })
+    }
+    return checking
   }
 
   async function login(email: string, password: string) {
@@ -85,12 +105,25 @@ export const useUserStore = defineStore('currentUser', () => {
     return next
   }
 
-  /** 註冊：後端只回傳 { id, email, nickname }，不發 token，使用者需以新帳號登入 */
+  /** 註冊：後端回傳 User 但不發 token，使用者需以新帳號登入 */
   async function signup(nickname: string, email: string, password: string) {
     return api.signup({ nickname, email, password })
   }
 
-  /** 只清前端的登入狀態（不打 API），用於登出、token 失效或帳號已刪除 */
+  /**
+   * 修改密碼：後端會讓舊 token 全部失效，所以要換上回傳的新 token，
+   * 否則下一個請求就會收到 401 TOKEN_REVOKED 而被登出
+   */
+  async function changePassword(currentPassword: string, newPassword: string) {
+    const result = await api.changePassword({ currentPassword, newPassword })
+
+    setToken(result.token)
+    tempPassword.value = null
+    if (user.value) user.value.mustChangePassword = result.mustChangePassword
+    return result
+  }
+
+  /** 只清前端的登入狀態，用於登出、token 失效或帳號已刪除 */
   function clear() {
     removeToken()
     removeStoredUser()
@@ -98,14 +131,9 @@ export const useUserStore = defineStore('currentUser', () => {
     tempPassword.value = null
   }
 
-  async function logout() {
-    try {
-      await api.logout()
-    } catch {
-      // 登出 API 失敗（或後端還沒做）也不影響：token 存在前端，清掉就等於登出
-    } finally {
-      clear()
-    }
+  /** 登出：後端沒有登出 API（JWT 無狀態），清掉前端的 token 就等於登出 */
+  function logout() {
+    clear()
   }
 
   return {
@@ -117,10 +145,12 @@ export const useUserStore = defineStore('currentUser', () => {
     role,
     initial,
     googleLinked,
+    hasPassword,
     setSession,
     ensureChecked,
     login,
     signup,
+    changePassword,
     logout,
     clear,
   }

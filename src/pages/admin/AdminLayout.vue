@@ -20,8 +20,8 @@ const menu = [
 // 「修改密碼」：手機版放在選單最後一項；桌機版藏起來（lg:hidden），改放在下方使用者區塊
 const navItems = [...menu, { to: '/admin/password', label: '修改密碼', icon: KeyRound }]
 
-async function logout() {
-  await store.logout()
+function logout() {
+  store.logout()
   router.replace({ name: 'login' })
 }
 </script>

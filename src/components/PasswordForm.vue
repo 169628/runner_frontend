@@ -56,8 +56,14 @@ async function onSubmit() {
     // 成功後清空欄位，避免密碼留在畫面上
     resetForm()
   } catch (err) {
-    // 後端回傳的欄位錯誤（例如目前密碼不正確）顯示在對應欄位下方
-    if (err instanceof ApiError) errors.value = { form: err.message, ...err.fields }
+    if (err instanceof ApiError) {
+      // 目前密碼不正確顯示在「目前密碼」欄位下方（臨時密碼登入時沒有這個欄位，就顯示在表單下方）
+      if (err.code === 'WRONG_PASSWORD' && props.requireCurrent) {
+        errors.value = { currentPassword: err.message }
+      } else {
+        errors.value = { form: err.message, ...err.fields }
+      }
+    }
   } finally {
     loading.value = false
   }

@@ -70,13 +70,15 @@ function sleep(ms: number) {
 
 // ---------- 共用 ----------
 
-/** 轉成後端規格的使用者資料（不含 id、密碼） */
+/** 轉成後端規格的使用者資料（不含密碼） */
 function toPublicUser(user: MockUser): User {
   return {
+    id: user.id,
     nickname: user.nickname,
     email: user.email,
     role: user.role,
-    hasOauth: user.google.linked,
+    authProvider: user.authProvider,
+    google: { ...user.google },
     mustChangePassword: user.mustChangePassword,
     createdAt: user.createdAt,
   }
@@ -213,8 +215,7 @@ on('POST', '/auth/register', ({ body }) => {
     tempPassword: null,
   }
   users.push(user)
-  // 後端的 id 是字串
-  return ok({ id: String(user.id), email: user.email, nickname: user.nickname })
+  return ok(toPublicUser(user))
 })
 
 on('POST', '/auth/login', ({ body }) => {
@@ -234,8 +235,6 @@ on('POST', '/auth/login', ({ body }) => {
 
   return ok({ message: 'Login successful', token: `mock-${user.id}`, user: toPublicUser(user) })
 })
-
-on('POST', '/auth/logout', () => ok(null))
 
 /**
  * Google OAuth 在真實環境是瀏覽器 302 導向；mock 直接完成登入 / 綁定，
@@ -259,13 +258,14 @@ on(
   600,
 )
 
+on('GET', '/me', (ctx) => ok(toPublicUser(requireUser(ctx))))
+
 on('PATCH', '/me', (ctx) => {
   const me = requireUser(ctx)
   const nickname = String(ctx.body.nickname ?? '').trim()
-  if (nickname.length < 2 || nickname.length > 20)
-    throw new MockError(400, 'VALIDATION_ERROR', '欄位格式錯誤', { nickname: '暱稱需為 2～20 字' })
+  if (nickname.length < 2 || nickname.length > 20) throw new MockError(400, 'VALIDATION_ERROR', '暱稱需為 2～20 字')
   me.nickname = nickname
-  return ok({ id: me.id, nickname })
+  return ok(toPublicUser(me))
 })
 
 on('PUT', '/me/password', (ctx) => {
@@ -273,20 +273,19 @@ on('PUT', '/me/password', (ctx) => {
   const { currentPassword, newPassword } = ctx.body as Record<string, string>
   if (me.authProvider === 'GOOGLE') throw new MockError(400, 'NO_PASSWORD_ACCOUNT', 'Google 會員沒有密碼')
   const current = me.mustChangePassword ? me.tempPassword : me.password
-  if (current !== currentPassword)
-    throw new MockError(400, 'WRONG_PASSWORD', '目前密碼不正確', { currentPassword: '目前密碼不正確' })
-  if (!isValidPassword(newPassword))
-    throw new MockError(400, 'VALIDATION_ERROR', '欄位格式錯誤', { newPassword: PASSWORD_RULE_HINT })
-  if (newPassword === currentPassword)
-    throw new MockError(400, 'VALIDATION_ERROR', '欄位格式錯誤', { newPassword: '新密碼不可與目前密碼相同' })
+  if (current !== currentPassword) throw new MockError(400, 'WRONG_PASSWORD', '目前密碼不正確')
+  if (!isValidPassword(newPassword)) throw new MockError(400, 'VALIDATION_ERROR', PASSWORD_RULE_HINT)
+  if (newPassword === currentPassword) throw new MockError(400, 'VALIDATION_ERROR', '新密碼不可與目前密碼相同')
   me.password = newPassword
   me.tempPassword = null
   me.mustChangePassword = false
-  return ok({ mustChangePassword: false })
+  // 真實後端會發新 token、讓舊的失效；mock 的 token 固定是 mock-{id}
+  return ok({ mustChangePassword: false, token: `mock-${me.id}` })
 })
 
 on('DELETE', '/me', (ctx) => {
   const me = requireUser(ctx)
+  if (me.role === 'ADMIN') throw new MockError(403, 'ADMIN_CANNOT_DELETE_SELF', '管理員不可刪除自己的帳號')
   users.splice(users.indexOf(me), 1)
   return ok(null)
 })

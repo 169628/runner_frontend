@@ -2,13 +2,15 @@
 // 自製元件
 import AdminPageHeader from '@/components/AdminPageHeader.vue'
 import PasswordForm, { type PasswordPayload } from '@/components/PasswordForm.vue'
-import { changePassword } from '@/api'
+import { useUserStore } from '@/stores/user'
 // 自製提示框
 import { swalHandler } from '@/utils/swalHandler'
 
-// 管理員修改自己的密碼
-async function submit(payload: PasswordPayload) {
-  await changePassword(payload)
+const store = useUserStore()
+
+// 管理員修改自己的密碼（由 store 處理：後端會讓舊 token 失效，要換上新 token）
+async function submit({ currentPassword, newPassword }: PasswordPayload) {
+  await store.changePassword(currentPassword, newPassword)
   swalHandler.success('密碼已更新', '其他裝置上的登入狀態已失效')
 }
 </script>

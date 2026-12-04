@@ -8,7 +8,7 @@ import ConfirmModal from '@/components/ConfirmModal.vue'
 import GoogleIcon from '@/components/GoogleIcon.vue'
 import PasswordForm, { type PasswordPayload } from '@/components/PasswordForm.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
-import { ApiError, changePassword, deleteAccount, startGoogleAuth, updateNickname } from '@/api'
+import { ApiError, deleteAccount, startGoogleAuth, updateNickname } from '@/api'
 import { useUserStore } from '@/stores/user'
 // 日期格式化
 import { formatDate } from '@/utils/formatDateTime'
@@ -36,8 +36,7 @@ watch(
   },
 )
 
-// 目前後端只有帳密登入（Google 登入還沒做），進得來這頁的都是有密碼的帳號；
-// user.hasOauth 代表是否已連結 Google。之後後端做好 Google 登入，要再區分「Google 帳號（沒有密碼）」
+// user.google.linked：是否已連結 Google；user.authProvider === 'GOOGLE'：用 Google 註冊、沒有密碼（不顯示修改密碼）
 
 // ---------- 基本資料 ----------
 
@@ -52,12 +51,12 @@ async function saveNickname() {
 
   saving.value = true
   try {
-    const result = await updateNickname(value)
-    user.value.nickname = result.nickname
+    // 後端回傳更新後的完整 User，直接換上
+    store.user = await updateNickname(value)
     swalHandler.success('已儲存變更')
   } catch (err) {
     if (err instanceof ApiError) {
-      // 優先顯示暱稱欄位的錯誤，沒有的話顯示整體錯誤訊息
+      // 後端的錯誤訊息（例如「暱稱需為 2～20 字」）顯示在暱稱欄位下方
       nicknameError.value = err.fields.nickname ?? err.message
     } else {
       nicknameError.value = '儲存失敗'
@@ -82,7 +81,7 @@ async function bindGoogle() {
     const result = await startGoogleAuth('BIND', '/profile')
 
     // 真實環境：瀏覽器已經整頁導去 Google，result 會是 null
-    // mock 模式：直接拿到更新後的使用者資料（hasOauth 變成 true）
+    // mock 模式：直接拿到更新後的使用者資料（google.linked 變成 true）
     if (result) {
       store.setSession(result.user, result.token)
       swalHandler.success('已綁定 Google 帳號')
@@ -94,15 +93,16 @@ async function bindGoogle() {
 
 // ---------- 修改密碼 ----------
 
-async function submitPassword(payload: PasswordPayload) {
-  await changePassword(payload)
+async function submitPassword({ currentPassword, newPassword }: PasswordPayload) {
+  // 由 store 處理：後端會讓舊 token 失效，要換上新 token
+  await store.changePassword(currentPassword, newPassword)
   swalHandler.success('密碼已更新', '其他裝置上的登入狀態已失效')
 }
 
 // ---------- 登出 / 刪除帳號 ----------
 
-async function logout() {
-  await store.logout()
+function logout() {
+  store.logout()
   router.replace({ name: 'login' })
 }
 
@@ -116,6 +116,11 @@ async function confirmDelete() {
     deleteOpen.value = false
     await router.replace({ name: 'login' })
     swalHandler.success('帳號已刪除')
+  } catch (err) {
+    deleteOpen.value = false
+    // 例如 403 ADMIN_CANNOT_DELETE_SELF：管理員不可刪除自己的帳號
+    const message = err instanceof ApiError ? err.message : '刪除失敗，請稍後再試'
+    swalHandler.error(message)
   } finally {
     deleting.value = false
   }
@@ -172,19 +177,19 @@ async function confirmDelete() {
         <div class="min-w-0">
           <h2 class="text-base font-bold text-ink">Google 帳號</h2>
           <p class="mt-1 text-[13px] leading-relaxed text-text-lo">
-            <template v-if="user.hasOauth">已綁定 Google 帳號，訓練紀錄將用於「健康分析」與活動列表的「依訓練能力找賽事」。</template>
+            <template v-if="user.google.linked">已綁定 Google 帳號，訓練紀錄將用於「健康分析」與活動列表的「依訓練能力找賽事」。</template>
             <template v-else>綁定後可讀取你的訓練紀錄，開放「健康分析」與活動列表的「依訓練能力找賽事」。</template>
           </p>
         </div>
       </div>
-      <StatusBadge v-if="user.hasOauth" :dot="false" class="self-start !px-3.5 !py-2 !text-[13px] sm:self-center"><Check class="size-3.5" />已綁定</StatusBadge>
+      <StatusBadge v-if="user.google.linked" :dot="false" class="self-start !px-3.5 !py-2 !text-[13px] sm:self-center"><Check class="size-3.5" />已綁定</StatusBadge>
       <button v-else type="button" class="btn btn-dark h-10 shrink-0 px-5" :disabled="binding" @click="bindGoogle">
         <GoogleIcon class="size-4" />{{ binding ? '前往 Google…' : '綁定 Google 帳號' }}
       </button>
     </section>
 
-    <!-- 修改密碼 -->
-    <div class="mt-8">
+    <!-- 修改密碼（Google 註冊的帳號沒有密碼，不顯示） -->
+    <div v-if="store.hasPassword" class="mt-8">
       <PasswordForm description="更新後，其他裝置上的登入狀態將會失效。" :submit="submitPassword" />
     </div>
 

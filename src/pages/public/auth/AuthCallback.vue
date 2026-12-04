@@ -13,9 +13,8 @@ import { setToken } from '@/utils/token'
  * 1. 成功：/auth/callback?status=success&token=xxx&redirect=/events
  * 2. 失敗：/auth/callback?status=error&code=GOOGLE_CANCELLED
  *
- * 注意：後端沒有 GET /me，前端無法用 token 查出使用者是誰
- * 1. 綁定 Google（已經登入）：沿用 store 裡的使用者資料，把 hasOauth 改成 true
- * 2. 用 Google 登入（還沒登入）：需要後端在 callback 一併提供使用者資料，目前先顯示錯誤
+ * 1. 綁定 Google（已經登入）：沿用 store 裡的使用者資料，把 google.linked 改成 true
+ * 2. 用 Google 登入（還沒登入）：後端還沒做，目前先顯示錯誤（做好後可用 token 打 GET /me 取得使用者）
  */
 const ERROR_MESSAGE: Record<string, string> = {
   EMAIL_REGISTERED_WITH_PASSWORD: '這個 Google 帳號的 Email 已經用帳號密碼註冊過，請改用 Email 登入後，到個人基本資料綁定 Google。',
@@ -46,7 +45,7 @@ onMounted(() => {
   if (typeof token === 'string' && token) {
     setToken(token)
   }
-  store.user.hasOauth = true
+  store.user.google.linked = true
 
   // 只接受站內路徑（/ 開頭），避免被帶去外部網站
   const isSafeRedirect = typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
