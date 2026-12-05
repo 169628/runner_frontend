@@ -93,7 +93,7 @@ src/
 
 - 地圖目前是靜態底圖 + SVG 路線（`components/MapCanvas.vue`），之後換成 Leaflet / Google Maps 只需改這個元件。
 - 活動列表的排序參數 `sort` 在 API 規格中尚未定義，前端先以 `eventDate` / `-eventDate` 傳送。
-- 登入狀態：登入成功後，後端回傳的 token 與使用者資料都存在 localStorage（`utils/token.ts`、`utils/userStorage.ts`）。重新整理頁面時由路由守衛用 token 打 `GET /me` 查回使用者（後端連不上時才沿用 localStorage 的資料）。修改密碼後後端會讓舊 token 全部失效，`stores/user.ts` 的 `changePassword` 會換上回傳的新 token。後端沒有登出 API，登出就是清掉前端的 token。`api/request.ts` 除了 `ROUTE_TABLE` 列出的公開 API（註冊、登入）以外都會帶 `Authorization: Bearer <token>`，收到 401 時清除 token 並導回登入頁。
+- 登入狀態：登入成功後，後端回傳的 token 與使用者資料都存在 localStorage（`utils/token.ts`、`utils/userStorage.ts`）。重新整理頁面時由路由守衛用 token 打 `GET /me` 查回使用者（後端連不上時才沿用 localStorage 的資料）。修改密碼後後端會讓舊 token 全部失效，`stores/user.ts` 的 `changePassword` 會換上回傳的新 token。後端沒有登出 API，登出就是清掉前端的 token。`api/request.ts` 除了 `ROUTE_TABLE` 列出的公開 API（註冊、登入、路線推薦）以外都會帶 `Authorization: Bearer <token>`，收到 401 時清除 token 並導回登入頁。
 - 註冊（A02）不發 token：註冊成功後導向登入頁並帶入 Email，使用者需再登入一次。
 - Google 登入 / 綁定：後端尚未完成。之後 callback 只要帶回 token，前端即可用 `GET /me` 取得使用者資料；目前 `AuthCallback.vue` 只處理「已登入後綁定 Google」；mock 模式直接回傳 token 與使用者資料。
 - 配色規範見 [COLOR_GUIDE.md](COLOR_GUIDE.md)。

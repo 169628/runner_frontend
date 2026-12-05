@@ -344,9 +344,20 @@ on(
   'GET',
   '/routes/recommendations',
   (ctx) => {
-    requireUser(ctx)
-    const { county = '臺北市', district = '中山區' } = ctx.query
-    return ok({ origin: { county, district }, cached: false, routes: findRoutes(county, district) })
+    // 跟後端一樣是公開 API，不需要登入；沒給的條件回傳 null
+    const { county, district } = ctx.query
+    const lat = ctx.query.lat ? Number(ctx.query.lat) : null
+    const lng = ctx.query.lng ? Number(ctx.query.lng) : null
+    if (!county && (lat === null || lng === null)) {
+      throw new MockError(400, 'VALIDATION_ERROR', '請提供縣市（county）或提供經緯度座標（lat 與 lng）')
+    }
+    // 假資料只能依縣市行政區找，用經緯度查詢時用臺北市中山區代替
+    const routes = findRoutes(county ?? '臺北市', district ?? '中山區')
+    return ok({
+      origin: { county: county ?? null, district: district ?? null, lat, lng },
+      cached: false,
+      routes,
+    })
   },
   1800,
 )

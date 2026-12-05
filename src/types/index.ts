@@ -133,9 +133,11 @@ export interface RaceRecommendation {
 
 export interface RoutePoint {
   name: string
+  /** 後端目前都回空字串 */
   note: string
-  lat: number
-  lng: number
+  /** 後端規格可能是 null；畫地圖用的是 path，不靠這兩個欄位 */
+  lat: number | null
+  lng: number | null
 }
 
 export interface RunRoute {
@@ -154,15 +156,35 @@ export interface RunRoute {
   source: { name: string; url: string }
 }
 
+/**
+ * 後端規格：GET /routes/recommendations 的查詢參數
+ * 1. 縣市（county）與經緯度（lat + lng）至少要給一種
+ * 2. 其餘不給由後端套預設值
+ */
 export interface RouteQuery {
+  /** 縣市（沒給 lat、lng 時必填） */
   county?: string
+  /** 行政區（同行政區的路線排前面） */
   district?: string
+  /** 緯度，要跟 lng 一起給 */
   lat?: number
+  /** 經度，要跟 lat 一起給 */
   lng?: number
+  /** 目標距離（km，> 0；不給就不依距離篩選） */
+  targetDistance?: number
+  /** 距離容差（km，>= 0，預設 2） */
+  toleranceKm?: number
+  /** 最多回傳幾筆（1～20，預設 4） */
+  limit?: number
 }
 
+/**
+ * 後端規格：路線推薦結果
+ * origin 是查詢條件（縣市已把「台」正規化為「臺」），沒給的欄位是 null
+ * 例如用經緯度查詢：{ county: null, district: null, lat: 25.04, lng: 121.51 }
+ */
 export interface RouteRecommendation {
-  origin: { county: string; district: string }
+  origin: { county: string | null; district: string | null; lat: number | null; lng: number | null }
   cached: boolean
   routes: RunRoute[]
 }

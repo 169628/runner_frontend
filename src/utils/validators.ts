@@ -38,4 +38,5 @@ export function isValidHttpsUrl(url: string): boolean {
 }
 
 // 密碼規則提示文字
-export const PASSWORD_RULE_HINT = '8～72 碼，需包含英文與數字'
+// 後端上限 72 碼，由 PasswordInput 的 maxlength 擋住，提示只寫下限
+export const PASSWORD_RULE_HINT = '至少 8 碼，需包含英文與數字'

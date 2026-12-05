@@ -6,20 +6,30 @@ import { ArrowLeft, ExternalLink } from 'lucide-vue-next'
 // 自製地圖元件
 import MapCanvas from '@/components/MapCanvas.vue'
 import { useRouteSearchStore } from '@/stores/routeSearch'
+import type { RoutePoint } from '@/types'
 
 // 路線詳情：後端沒有單筆路線的 API，資料從路線推薦頁存下來的搜尋結果中找
 const route = useRoute()
 const store = useRouteSearchStore()
 
 const data = computed(() => store.findRoute(String(route.params.routeId)))
-// 搜尋時的出發地點，顯示在返回連結上
-const origin = computed(() => store.result?.origin)
+// 搜尋時的出發地點，顯示在返回連結上；用經緯度查詢時沒有行政區，顯示「目前位置」
+const originLabel = computed(() => {
+  const origin = store.result?.origin
+  if (!origin) return ''
+  return origin.district ?? origin.county ?? '目前位置'
+})
+
+/** 地點名稱加上備註；後端備註目前都是空字串，空的就不顯示「·」 */
+function pointLabel(point: RoutePoint) {
+  return point.note ? `${point.name} · ${point.note}` : point.name
+}
 </script>
 
 <template>
   <div class="mx-auto max-w-[1440px] px-5 pt-5 pb-14 lg:px-20 lg:pt-7 lg:pb-20">
     <RouterLink to="/routes" class="flex items-center gap-2 text-[13px] text-text-lo hover:text-ink">
-      <ArrowLeft class="size-4" />推薦結果<template v-if="origin">（{{ origin.district }}）</template>
+      <ArrowLeft class="size-4" />推薦結果<template v-if="originLabel">（{{ originLabel }}）</template>
     </RouterLink>
 
     <div v-if="!data" class="card mt-6 px-6 py-20 text-center">
@@ -66,14 +76,14 @@ const origin = computed(() => store.result?.origin)
               <span class="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-accent text-xs font-bold text-white">起</span>
               <div>
                 <p class="text-xs text-text-lo">起點</p>
-                <p class="mt-1 text-[15px] font-bold">{{ data.start.name }} · {{ data.start.note }}</p>
+                <p class="mt-1 text-[15px] font-bold">{{ pointLabel(data.start) }}</p>
               </div>
             </li>
             <li class="flex items-center gap-4 border-t border-line py-5">
               <span class="flex size-[30px] shrink-0 items-center justify-center rounded-full bg-ink text-xs font-bold text-white">終</span>
               <div>
                 <p class="text-xs text-text-lo">終點</p>
-                <p class="mt-1 text-[15px] font-bold">{{ data.loop ? '與起點相同' : `${data.end.name} · ${data.end.note}` }}</p>
+                <p class="mt-1 text-[15px] font-bold">{{ data.loop ? '與起點相同' : pointLabel(data.end) }}</p>
               </div>
             </li>
           </ul>

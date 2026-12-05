@@ -29,7 +29,10 @@ const GEO = '__geo__'
 function originFromResult() {
   const result = searchStore.result
   if (!result) return ''
-  return `${result.origin.county}|${result.origin.district}`
+  // 用經緯度查詢時 county 是 null，瀏覽器定位結果沒有保存，無法還原成下拉選單的值
+  const { county, district } = result.origin
+  if (!county || !district || !COUNTY_DISTRICTS[county]) return ''
+  return `${county}|${district}`
 }
 
 const origin = ref(originFromResult())
@@ -61,7 +64,11 @@ const originLabel = computed(() => {
 /** 搜尋結果的地點文字（可能跟目前下拉選單選的不一樣） */
 const resultLabel = computed(() => {
   if (!result.value) return ''
-  return `${result.value.origin.county}${result.value.origin.district}`
+
+  const { county, district } = result.value.origin
+  // 只用經緯度查詢時 county、district 都是 null
+  if (!county) return '目前位置'
+  return `${county}${district ?? ''}`
 })
 
 /** 按下「目前位置」：向瀏覽器要求定位 */
@@ -121,6 +128,9 @@ async function search() {
 function isDesktop() {
   return window.matchMedia('(min-width: 1024px)').matches
 }
+
+/** 地圖縮放到路線時留的空間：桌機左上有 340px 寬的摘要卡，左邊要多留 */
+const mapPadding = isDesktop() ? { top: 64, right: 96, bottom: 96, left: 420 } : 40
 
 /**
  * 點擊路線卡片
@@ -236,6 +246,7 @@ function onCardClick(id: string) {
       class="order-2 h-[288px] lg:sticky lg:top-[116px] lg:h-[930px] lg:flex-1"
       :route="loading ? null : activeRoute"
       :dimmed="loading || !result?.routes.length"
+      :fit-padding="mapPadding"
     >
       <div
         v-if="activeRoute && !loading"

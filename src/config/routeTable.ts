@@ -4,7 +4,8 @@
  * 2. 正則：用於帶參數的路徑
  */
 export const ROUTE_TABLE: { public: (string | RegExp)[] } = {
-  public: ['/auth/register', '/auth/login'],
+  // 路線推薦依 Swagger 不需要登入
+  public: ['/auth/register', '/auth/login', '/routes/recommendations'],
 }
 
 /**

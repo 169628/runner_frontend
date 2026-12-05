@@ -29,6 +29,7 @@ function toggleVisible() {
       :type="visible ? 'text' : 'password'"
       :placeholder="placeholder ?? '••••••••'"
       :autocomplete="autocomplete ?? 'current-password'"
+      maxlength="72"
       class="tracking-wide"
     />
     <button
