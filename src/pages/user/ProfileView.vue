@@ -8,8 +8,9 @@ import ConfirmModal from '@/components/ConfirmModal.vue'
 import GoogleIcon from '@/components/GoogleIcon.vue'
 import PasswordForm, { type PasswordPayload } from '@/components/PasswordForm.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
-import { ApiError, deleteAccount, startGoogleAuth, updateNickname } from '@/api'
+import { ApiError, deleteAccount, updateNickname } from '@/api'
 import { useUserStore } from '@/stores/user'
+import { GoogleOAuthConfigError, startGoogleAuth } from '@/utils/googleOAuth'
 // 日期格式化
 import { formatDate } from '@/utils/formatDateTime'
 // 自製提示框
@@ -77,16 +78,12 @@ function resetNickname() {
 async function bindGoogle() {
   binding.value = true
   try {
-    // 綁定完成後回到這一頁
-    const result = await startGoogleAuth('BIND', '/profile')
-
-    // 真實環境：瀏覽器已經整頁導去 Google，result 會是 null
-    // mock 模式：直接拿到更新後的使用者資料（google.linked 變成 true）
-    if (result) {
-      store.setSession(result.user, result.token)
-      swalHandler.success('已綁定 Google 帳號')
-    }
-  } finally {
+    // 綁定完成後回到這一頁；真實環境整頁導去 Google，mock 模式直接前往 callback
+    const callback = startGoogleAuth('BIND', '/profile')
+    if (callback) await router.push(callback)
+  } catch (err) {
+    console.error('[Google 綁定]', err)
+    swalHandler.error(err instanceof GoogleOAuthConfigError ? err.message : '無法前往 Google，請稍後再試')
     binding.value = false
   }
 }

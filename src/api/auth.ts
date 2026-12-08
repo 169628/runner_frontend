@@ -1,6 +1,6 @@
 // A02–A06 認證
-import request, { USE_MOCK } from './request'
-import type { ApiSuccess, LoginResult, User } from '@/types'
+import request from './request'
+import type { ApiSuccess, GoogleAuthCodeBody, GoogleAuthUser, GoogleLoginResult, LoginResult, User } from '@/types'
 
 /**
  * 註冊（POST /auth/register，後端已完成）
@@ -26,25 +26,21 @@ export function login(body: { email: string; password: string }) {
 }
 
 /**
- * Google 登入 / 綁定（A05，後端尚未完成，callback 要怎麼交付 token 與使用者資料待確認）
- * 1. 真實環境：整頁導向後端，後端完成 OAuth 後導回 /auth/callback，由 AuthCallback.vue 處理
- * 2. mock 模式：沒有後端可以導，改呼叫假 API，直接拿到 token 與使用者資料
- *
- * @returns mock 模式回傳 { redirect, token, user }；真實環境頁面會直接離開，回傳 null
+ * Google 登入 / 註冊（POST /auth/google）
+ * 用 Google 導回來的 authorization code 換取我們的 token；第一次用 Google 登入會自動建立帳號
+ * 回傳的 user 只有 nickname、email、role、hasOauth，完整的使用者資料要再打 GET /me
+ * 失敗：400 缺少 code / redirectUri、401 Google 授權失敗或 Email 未驗證、
+ *      409 這個 Email 已用帳密註冊（要先用帳密登入再綁定）、503 後端沒有設定 Google OAuth
  */
-export async function startGoogleAuth(intent: 'LOGIN' | 'BIND', redirect?: string) {
-  if (USE_MOCK) {
-    const res = await request.post<ApiSuccess<{ redirect: string; token: string; user: User }>>('/auth/google/mock', {
-      intent,
-    })
-    return res.data.data
-  }
+export function googleLogin(body: GoogleAuthCodeBody) {
+  return request.post<ApiSuccess<GoogleLoginResult>>('/auth/google', body).then((res) => res.data.data)
+}
 
-  // 有指定完成後要回到哪一頁才帶 redirect 參數
-  const params: Record<string, string> = { intent }
-  if (redirect) params.redirect = redirect
-
-  const query = new URLSearchParams(params)
-  window.location.href = `${import.meta.env.VITE_API_BASE_URL}/auth/google?${query}`
-  return null
+/**
+ * 綁定 Google（POST /auth/google/bind，需登入）：不會改變原本的密碼登入方式，也不會發新的 token
+ * 回傳的 user 同樣不完整，要再打 GET /me
+ * 失敗：400 缺少 code / redirectUri、401 token 無效或 Google 授權失敗、409 這個 Google 帳號已綁定其他會員
+ */
+export function bindGoogle(body: GoogleAuthCodeBody) {
+  return request.post<ApiSuccess<{ user: GoogleAuthUser }>>('/auth/google/bind', body).then((res) => res.data.data)
 }

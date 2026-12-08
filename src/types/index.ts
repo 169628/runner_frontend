@@ -72,6 +72,27 @@ export interface LoginResult {
   user: User
 }
 
+/** 後端規格：Google 登入 / 綁定要送的資料；redirectUri 必須跟導去 Google 時用的完全一樣 */
+export interface GoogleAuthCodeBody {
+  code: string
+  redirectUri: string
+}
+
+/** 後端規格：Google 登入 / 綁定回傳的使用者（欄位比 User 少，完整資料要打 GET /me） */
+export interface GoogleAuthUser {
+  nickname: string
+  email: string
+  role: Role
+  hasOauth: boolean
+}
+
+/** 後端規格：Google 登入（POST /auth/google）回傳的資料 */
+export interface GoogleLoginResult {
+  message?: string
+  token: string
+  user: GoogleAuthUser
+}
+
 /** 後端規格：修改密碼（PUT /me/password）回傳的資料；舊 token 會全部失效，要換成這裡的新 token */
 export interface ChangePasswordResult {
   mustChangePassword: boolean

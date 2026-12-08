@@ -50,7 +50,7 @@ API 格式以後端 Swagger（`http://localhost:3006/api-docs`）為準，mock �
 - 活動列表篩選到沒有結果 → 空狀態
 - 後台「手動爬取」→ 固定回傳失敗，展示爬取失敗 Modal
 
-串接後端時把 `VITE_USE_MOCK` 改成 `false`、設定 `VITE_API_BASE_URL`（預設 `http://localhost:3006`）。
+串接後端時把 `VITE_USE_MOCK` 改成 `false`、設定 `VITE_API_BASE_URL`（預設 `http://localhost:3006`）；要用 Google 登入 / 綁定再設定 `GOOGLE_CLIENT_ID`（見 `.env.example`）。
 
 ## 路由
 
@@ -95,7 +95,7 @@ src/
 - 活動列表的排序參數 `sort` 在 API 規格中尚未定義，前端先以 `eventDate` / `-eventDate` 傳送。
 - 登入狀態：登入成功後，後端回傳的 token 與使用者資料都存在 localStorage（`utils/token.ts`、`utils/userStorage.ts`）。重新整理頁面時由路由守衛用 token 打 `GET /me` 查回使用者（後端連不上時才沿用 localStorage 的資料）。修改密碼後後端會讓舊 token 全部失效，`stores/user.ts` 的 `changePassword` 會換上回傳的新 token。後端沒有登出 API，登出就是清掉前端的 token。`api/request.ts` 除了 `ROUTE_TABLE` 列出的公開 API（註冊、登入、路線推薦）以外都會帶 `Authorization: Bearer <token>`，收到 401 時清除 token 並導回登入頁。
 - 註冊（A02）不發 token：註冊成功後導向登入頁並帶入 Email，使用者需再登入一次。
-- Google 登入 / 綁定：後端尚未完成。之後 callback 只要帶回 token，前端即可用 `GET /me` 取得使用者資料；目前 `AuthCallback.vue` 只處理「已登入後綁定 Google」；mock 模式直接回傳 token 與使用者資料。
+- Google 登入 / 綁定（`utils/googleOAuth.ts`、`pages/public/auth/AuthCallback.vue`）：前端導去 Google 同意畫面（需設定 `GOOGLE_CLIENT_ID`），Google 帶 `code` 導回 `/auth/callback`，檢查 `state` 後把 `code` 與 `redirectUri` 交給 `POST /auth/google`（登入）或 `POST /auth/google/bind`（綁定），再用 `GET /me` 取得完整使用者資料。`<前端網址>/auth/callback` 要加進 Google Cloud Console 的「已授權的重新導向 URI」。mock 模式不會真的導去 Google。
 - 配色規範見 [COLOR_GUIDE.md](COLOR_GUIDE.md)。
 
 ## Docker

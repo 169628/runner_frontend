@@ -105,6 +105,25 @@ export const useUserStore = defineStore('currentUser', () => {
     return next
   }
 
+  /**
+   * Google 登入：後端回傳的 user 欄位不完整（沒有 id、google 綁定狀態等），
+   * 所以先存 token，再用 GET /me 取得完整的使用者資料
+   */
+  async function loginWithGoogle(code: string, redirectUri: string) {
+    const { token } = await api.googleLogin({ code, redirectUri })
+    setToken(token)
+    tempPassword.value = null
+    setSession(await api.getMe())
+    return user.value!
+  }
+
+  /** 綁定 Google：後端不發新 token，回傳的 user 也不完整，綁定後重新打 GET /me 更新綁定狀態 */
+  async function bindGoogle(code: string, redirectUri: string) {
+    await api.bindGoogle({ code, redirectUri })
+    user.value = await api.getMe()
+    return user.value
+  }
+
   /** 註冊：後端回傳 User 但不發 token，使用者需以新帳號登入 */
   async function signup(nickname: string, email: string, password: string) {
     return api.signup({ nickname, email, password })
@@ -149,6 +168,8 @@ export const useUserStore = defineStore('currentUser', () => {
     setSession,
     ensureChecked,
     login,
+    loginWithGoogle,
+    bindGoogle,
     signup,
     changePassword,
     logout,

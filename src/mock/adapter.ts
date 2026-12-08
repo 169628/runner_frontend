@@ -236,24 +236,37 @@ on('POST', '/auth/login', ({ body }) => {
   return ok({ message: 'Login successful', token: `mock-${user.id}`, user: toPublicUser(user) })
 })
 
-/**
- * Google OAuth 在真實環境是瀏覽器 302 導向；mock 直接完成登入 / 綁定，
- * 回傳 token、使用者資料（格式同 /auth/login）與完成後要導去的前端路徑
- */
+/** Google 登入 / 綁定回傳的使用者（後端規格：只有這四個欄位） */
+function toGoogleAuthUser(user: MockUser) {
+  return { nickname: user.nickname, email: user.email, role: user.role, hasOauth: user.google.linked }
+}
+
+/** 檢查 Google 登入 / 綁定的必填欄位 */
+function requireAuthCode(ctx: Ctx) {
+  if (!ctx.body.code || !ctx.body.redirectUri) throw new MockError(400, 'VALIDATION_ERROR', 'code、redirectUri 為必填')
+}
+
+/** Google 登入：mock 沒有真的 Google，固定以 Google 會員「張雅婷」登入 */
 on(
   'POST',
-  '/auth/google/mock',
+  '/auth/google',
   (ctx) => {
-    // 綁定：把目前登入者標記為已綁定 Google
-    if (ctx.body.intent === 'BIND') {
-      const me = requireUser(ctx)
-      me.google = { linked: true, email: 'chen.run@gmail.com', needsReauth: false }
-      return ok({ redirect: '/profile', token: `mock-${me.id}`, user: toPublicUser(me) })
-    }
-
-    // 登入：固定以 Google 會員「張雅婷」登入
+    requireAuthCode(ctx)
     const user = users.find((u) => u.email === 'yating.c@gmail.com')!
-    return ok({ redirect: '/events', token: `mock-${user.id}`, user: toPublicUser(user) })
+    return ok({ message: 'Login successful', token: `mock-${user.id}`, user: toGoogleAuthUser(user) })
+  },
+  600,
+)
+
+/** 綁定 Google：把目前登入者標記為已綁定 */
+on(
+  'POST',
+  '/auth/google/bind',
+  (ctx) => {
+    const me = requireUser(ctx)
+    requireAuthCode(ctx)
+    me.google = { linked: true, email: 'chen.run@gmail.com', needsReauth: false }
+    return ok({ user: toGoogleAuthUser(me) })
   },
   600,
 )

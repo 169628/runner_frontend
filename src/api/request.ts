@@ -46,6 +46,9 @@ request.interceptors.request.use((config) => {
   return config
 })
 
+// 回 401 時不自動登出的 API
+const SKIP_AUTO_LOGOUT = ['/auth/google/bind']
+
 // 登入失效（401）時要做的事，由 router 註冊進來（清除使用者、導回登入頁）
 // 放在這裡用變數接，是為了避免 request.ts 直接 import router 造成循環引用
 let onUnauthorized: (() => void) | null = null
@@ -76,7 +79,9 @@ request.interceptors.response.use(
     const body = error.response?.data
 
     // 登入、註冊打錯密碼也會回 401，那不算「登入失效」，所以要排除公開 API
-    const isTokenExpired = status === 401 && !isPublicApi(error.config?.url)
+    // Google 綁定的 401 也可能只是 Google 授權失敗，交給呼叫端（AuthCallback.vue）再用 GET /me 確認
+    const url = error.config?.url?.split('?')[0]
+    const isTokenExpired = status === 401 && !isPublicApi(url) && !SKIP_AUTO_LOGOUT.includes(url ?? '')
     if (isTokenExpired) {
       removeToken()
       onUnauthorized?.()
