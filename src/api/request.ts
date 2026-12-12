@@ -47,7 +47,9 @@ request.interceptors.request.use((config) => {
 })
 
 // 回 401 時不自動登出的 API
-const SKIP_AUTO_LOGOUT = ['/auth/google/bind']
+// 1. Google 綁定：401 也可能只是 Google 授權失敗
+// 2. 登出：token 本來就可能已失效，由 store.logout 自己清除與導頁
+const SKIP_AUTO_LOGOUT = ['/auth/google/bind', '/auth/logout']
 
 // 登入失效（401）時要做的事，由 router 註冊進來（清除使用者、導回登入頁）
 // 放在這裡用變數接，是為了避免 request.ts 直接 import router 造成循環引用

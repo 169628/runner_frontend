@@ -54,7 +54,8 @@ function logText(log: CrawlLog) {
   // 排程觸發顯示「排程」，手動觸發顯示操作的管理員
   const who = log.trigger === 'SCHEDULED' ? '排程' : log.operator
 
-  if (log.status === 'FAILED') return `${who} · ${log.failureReason}`
+  if (log.status === 'RUNNING') return `${who} · 爬取中…`
+  if (log.status === 'FAILED') return `${who} · ${log.failureReason ?? '爬取失敗'}`
   if (log.status === 'NO_NEW') return `${who} · 無新活動`
   return `${who} · 抓取 ${log.fetchedCount} 筆，已送審`
 }

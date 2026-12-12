@@ -2,9 +2,8 @@
 import { AxiosError, type AxiosAdapter, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import dayjs from 'dayjs'
 import type {
-  AdminEventDetail,
+  AdminEventInput,
   ApiErrorBody,
-  AdminEventPayload,
   AdminEventRow,
   DistanceBucket,
   EventCategory,
@@ -17,7 +16,7 @@ import type {
 } from '@/types'
 import { daysUntil, isWithinRange, registrationBadge } from '@/utils/timeComparison'
 import { isGmail, isValidHttpsUrl, isValidPassword, PASSWORD_RULE_HINT } from '@/utils/validators'
-import { crawlLogs, events, MOCK_NOW, users, type MockUser } from './db'
+import { crawlLogs, events, MOCK_NOW, users, type MockEvent, type MockUser } from './db'
 import { buildHealthAnalysis } from './health'
 import { findRoutes } from './routes'
 
@@ -145,8 +144,11 @@ function inBucket(km: number, bucket: DistanceBucket) {
   }
 }
 
+/** 沒上傳封面時使用的預設圖 */
+const DEFAULT_COVER = '/images/cover-meadow.jpg'
+
 /** 後台完整活動資料 → 前台列表卡片需要的欄位 */
-function toSummary(e: AdminEventDetail): EventSummary {
+function toSummary(e: MockEvent): EventSummary {
   return {
     id: e.id,
     name: e.name,
@@ -155,9 +157,9 @@ function toSummary(e: AdminEventDetail): EventSummary {
     district: e.district,
     eventDate: e.eventDate,
     registrationEnd: e.registrationEnd,
-    distancesKm: e.divisions.map((d) => d.distanceKm),
+    distanceKm: e.distanceKm,
     badge: registrationBadge(e.registrationEnd, new Date(MOCK_NOW)),
-    coverUrl: e.coverUrl,
+    coverUrl: e.coverUrl ?? DEFAULT_COVER,
   }
 }
 
@@ -170,17 +172,27 @@ function nowIso() {
   return dayjs(MOCK_NOW).add(secondsSinceMidnight, 'second').format()
 }
 
-/** 新增 / 編輯活動的必填欄位檢查，有錯就回 400 VALIDATION_ERROR */
-function validateEvent(body: Partial<AdminEventPayload>) {
-  const fields: Record<string, string> = {}
-  if (!body.name?.trim()) fields.name = '請輸入活動名稱'
-  if (!body.category) fields.category = '請選擇分類'
-  if (!body.county) fields.county = '請選擇縣市'
-  if (!body.district) fields.district = '請選擇鄉鎮區'
-  if (!body.eventDate) fields.eventDate = '請選擇活動日期'
-  if (!body.registrationUrl || !isValidHttpsUrl(body.registrationUrl))
-    fields.registrationUrl = '請輸入以 https:// 開頭的有效網址'
-  if (Object.keys(fields).length) throw new MockError(400, 'VALIDATION_ERROR', '欄位格式錯誤', fields)
+/**
+ * 新增 / 編輯活動的欄位檢查，跟後端一樣：有錯回 400 VALIDATION_ERROR，message 是第一個錯誤欄位的說明
+ */
+function validateEvent(body: Partial<AdminEventInput>) {
+  const { registrationStart, registrationEnd, eventDate } = body
+  const checks: [boolean, string][] = [
+    [!body.name?.trim(), '請輸入活動名稱'],
+    [!body.category, '請選擇活動分類'],
+    [!body.county, '請選擇縣市'],
+    [!body.district, '請選擇鄉鎮區'],
+    [!body.venue?.trim(), '請輸入活動地點'],
+    [!body.organizer?.trim(), '請輸入主辦單位'],
+    [!eventDate, '請選擇活動日期'],
+    [!registrationEnd, '請選擇報名截止日期'],
+    [!body.registrationUrl || !isValidHttpsUrl(body.registrationUrl), '請輸入以 https:// 開頭的有效網址'],
+    [!(Number(body.distanceKm) > 0), '距離需大於 0'],
+    [!!registrationStart && !!registrationEnd && registrationStart > registrationEnd, '報名開始日期不可晚於報名截止日期'],
+    [!!registrationEnd && !!eventDate && registrationEnd > eventDate, '報名截止日期不可晚於活動日期'],
+  ]
+  const failed = checks.find(([hasError]) => hasError)
+  if (failed) throw new MockError(400, 'VALIDATION_ERROR', failed[1])
 }
 
 // ---------- A02–A10 認證與會員 ----------
@@ -271,6 +283,12 @@ on(
   600,
 )
 
+// 真實後端會遞增 tokenVersion 讓所有 token 失效；mock 的 token 固定是 mock-{id}，只檢查有登入
+on('POST', '/auth/logout', (ctx) => {
+  requireUser(ctx)
+  return ok(null)
+})
+
 on('GET', '/me', (ctx) => ok(toPublicUser(requireUser(ctx))))
 
 on('PATCH', '/me', (ctx) => {
@@ -317,7 +335,7 @@ on('GET', '/events', (ctx) => {
     (e) =>
       (!keyword || e.name.includes(keyword) || e.county.includes(keyword) || e.district.includes(keyword)) &&
       (!county || e.county === county) &&
-      (!distance.length || e.divisions.some((d) => distance.some((b) => inBucket(d.distanceKm, b)))) &&
+      (!distance.length || distance.some((b) => inBucket(e.distanceKm, b))) &&
       isWithinRange(e.eventDate, dateFrom, dateTo),
   )
   const categoryCounts = { MARATHON: 0, ROAD_RUN: 0, TRAIL: 0, RELAY: 0 }
@@ -334,12 +352,19 @@ on('GET', '/events', (ctx) => {
 on('GET', '/events/:id', (ctx) => {
   requireUser(ctx)
   const e = findEvent(ctx.params[0])
-  if (e.status !== 'PUBLISHED') throw new MockError(404, 'NOT_FOUND', '找不到這場賽事')
-  const { status: _s, source: _src, sourceName: _sn, submittedAt: _sa, publishedAt: _pa, updatedAt: _u, updatedBy: _ub, ...rest } = e
+  // 跟後端一樣：未發布或報名已截止都當作找不到
+  if (e.status !== 'PUBLISHED' || e.registrationEnd < MOCK_NOW.slice(0, 10)) throw new MockError(404, 'NOT_FOUND', '找不到這場賽事')
   const detail: EventDetail = {
-    ...rest,
+    ...toSummary(e),
+    venue: e.venue,
+    organizer: e.organizer,
+    registrationStart: e.registrationStart,
     daysUntilDeadline: daysUntil(e.registrationEnd, new Date(MOCK_NOW)),
-    badge: registrationBadge(e.registrationEnd, new Date(MOCK_NOW)),
+    registrationUrl: e.registrationUrl,
+    description: e.description,
+    divisionName: e.divisionName,
+    feeNtd: e.feeNtd,
+    startTime: e.startTime,
   }
   return ok(detail)
 })
@@ -422,7 +447,7 @@ on('GET', '/admin/events', (ctx) => {
     .filter((e) => !status || e.status === status)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .map(({ id, name, category, eventDate, county, source, status, updatedAt, coverUrl }) => ({
-      id, name, category, eventDate, county, source, status, updatedAt, coverUrl,
+      id, name, category, eventDate, county, source, status, updatedAt, coverUrl: coverUrl ?? DEFAULT_COVER,
     }))
   const { data, meta } = paginate(rows, Number(ctx.query.page) || 1, Number(ctx.query.pageSize) || 8)
   return ok(data, { ...meta, statusCounts })
@@ -435,16 +460,17 @@ on('GET', '/admin/events/:id', (ctx) => {
 
 on('POST', '/admin/events', (ctx) => {
   const me = requireAdmin(ctx)
-  const body = ctx.body as unknown as AdminEventPayload
+  const body = ctx.body as unknown as AdminEventInput
   validateEvent(body)
   const now = nowIso()
-  const event: AdminEventDetail = {
+  const event: MockEvent = {
     ...body,
+    coverUrl: body.coverUrl || DEFAULT_COVER,
     id: Math.max(...events.map((e) => e.id)) + 1,
-    coverUrl: body.coverUrl || '/images/cover-meadow.jpg',
     status: 'PUBLISHED',
     source: 'MANUAL',
     sourceName: null,
+    sourceUrl: null,
     submittedAt: null,
     publishedAt: now,
     updatedAt: now,
@@ -457,8 +483,11 @@ on('POST', '/admin/events', (ctx) => {
 on('PUT', '/admin/events/:id', (ctx) => {
   const me = requireAdmin(ctx)
   const event = findEvent(ctx.params[0])
-  validateEvent(ctx.body as Partial<AdminEventPayload>)
-  Object.assign(event, ctx.body, { updatedAt: nowIso(), updatedBy: me.nickname })
+  if (event.status !== 'PENDING' && event.status !== 'PUBLISHED')
+    throw new MockError(409, 'EVENT_NOT_EDITABLE', '此狀態的賽事無法編輯')
+  const body = ctx.body as unknown as AdminEventInput
+  validateEvent(body)
+  Object.assign(event, body, { coverUrl: body.coverUrl || DEFAULT_COVER, updatedAt: nowIso(), updatedBy: me.nickname })
   return ok(event)
 })
 
@@ -490,7 +519,12 @@ on('DELETE', '/admin/events/:id', (ctx) => {
 
 on('POST', '/admin/uploads/event-cover', (ctx) => {
   requireAdmin(ctx)
-  return ok({ uploadUrl: 'mock://upload', fileUrl: '', expiresIn: 300 })
+  const { contentType, fileSize } = ctx.body as { contentType?: string; fileSize?: number }
+  if (contentType !== 'image/jpeg' && contentType !== 'image/png')
+    throw new MockError(400, 'VALIDATION_ERROR', '僅支援 JPG 或 PNG 圖片')
+  if (!fileSize || fileSize > 5 * 1024 * 1024) throw new MockError(400, 'VALIDATION_ERROR', '圖片大小不可超過 5MB')
+  // mock 沒有 S3；前端 mock 模式不會打這支（uploadCover 直接用本機預覽）
+  return ok({ uploadUrl: 'mock://upload', fileUrl: DEFAULT_COVER, expiresIn: 300 })
 })
 
 // 手動爬取：回應格式對照後端 Swagger；mock 固定回傳失敗，用來展示「爬取失敗」Modal

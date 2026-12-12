@@ -10,9 +10,8 @@ export type EventStatus = 'PENDING' | 'PUBLISHED' | 'REJECTED' | 'CLOSED'
 export type EventSource = 'MANUAL' | 'MANUAL_CRAWL' | 'SCHEDULED_CRAWL'
 export type RegistrationBadge = 'OPEN' | 'CLOSING_SOON'
 export type HealthRange = '4W' | '8W' | '12W' | '6M' | '1Y'
-export type CrawlStatus = 'SUCCESS' | 'NO_NEW' | 'FAILED'
-/** 後端規格：手動爬取回傳的狀態多了 RUNNING */
-export type CrawlJobStatus = 'RUNNING' | CrawlStatus
+/** 後端規格：爬蟲狀態（RUNNING 是還在執行中） */
+export type CrawlStatus = 'RUNNING' | 'SUCCESS' | 'NO_NEW' | 'FAILED'
 
 export interface ApiSuccess<T, M = undefined> {
   success: true
@@ -99,36 +98,39 @@ export interface ChangePasswordResult {
   token: string
 }
 
-export interface Division {
-  name: string
-  distanceKm: number
-  startTime: string
-  feeNtd: number
-}
-
+/** 後端規格：前台賽事列表的一筆（components.schemas.EventSummary）；一場賽事只有一個組別 */
 export interface EventSummary {
   id: number
   name: string
   category: EventCategory
   county: string
-  district: string
+  district: string | null
   eventDate: string
   registrationEnd: string
-  distancesKm: number[]
+  /** 組別距離（km） */
+  distanceKm: number
+  /** 報名截止前 7 天內（含當天）為 CLOSING_SOON */
   badge: RegistrationBadge
   coverUrl: string
 }
 
-export interface EventDetail extends Omit<EventSummary, 'distancesKm'> {
+/** 後端規格：前台賽事詳情（components.schemas.EventDetail） */
+export interface EventDetail extends EventSummary {
   venue: string
   organizer: string
-  registrationStart: string
+  registrationStart: string | null
+  /** 距報名截止天數，截止當天為 0 */
   daysUntilDeadline: number
   registrationUrl: string
-  description: string
-  divisions: Division[]
+  description: string | null
+  /** 組別名稱；爬取來的賽事可能是「21K, 10K, 3K」這種原始文字 */
+  divisionName: string | null
+  feeNtd: number | null
+  /** 起跑時間 HH:mm */
+  startTime: string | null
 }
 
+/** 後端規格：GET /events 的查詢參數 */
 export interface EventListQuery {
   keyword?: string
   categories?: EventCategory[]
@@ -136,7 +138,7 @@ export interface EventListQuery {
   distance?: DistanceBucket[]
   dateFrom?: string
   dateTo?: string
-  /** 設計稿有排序下拉選單；API 規格尚未定義，先以 eventDate / -eventDate 表示 */
+  /** 依活動日期近→遠（eventDate，預設）或遠→近（-eventDate） */
   sort?: 'eventDate' | '-eventDate'
   page?: number
   pageSize?: number
@@ -243,6 +245,7 @@ export interface HealthAnalysis {
   trainings: Training[]
 }
 
+/** 後端規格：後台總覽的爬蟲紀錄 */
 export interface CrawlLog {
   id: number
   startedAt: string
@@ -254,6 +257,7 @@ export interface CrawlLog {
   failureReason: string | null
 }
 
+/** 後端規格：後台總覽（GET /admin/overview） */
 export interface AdminOverview {
   pendingEvents: { total: number; fromScheduled: number }
   publishedEvents: { total: number; addedThisMonth: number }
@@ -262,6 +266,7 @@ export interface AdminOverview {
   crawlLogs: CrawlLog[]
 }
 
+/** 後端規格：後台活動列表的一筆（components.schemas.AdminEventRow） */
 export interface AdminEventRow {
   id: number
   name: string
@@ -288,37 +293,71 @@ export interface AdminEventListMeta extends PageMeta {
   statusCounts: Record<EventStatus | 'ALL', number>
 }
 
-export interface AdminEventDetail extends Omit<EventDetail, 'daysUntilDeadline' | 'badge'> {
+/**
+ * 後端規格：新增 / 編輯活動要送的資料（components.schemas.AdminEventInput）
+ * 1. 後台一場活動只有一個組別，組別欄位直接攤平（divisionName、distanceKm、feeNtd、startTime）
+ * 2. 可以是 null 的欄位：沒填就送 null
+ * 3. 日期順序：報名開始 ≤ 報名截止 ≤ 活動日期
+ */
+export interface AdminEventInput {
+  /** 最多 150 字 */
+  name: string
+  category: EventCategory
+  county: string
+  district: string
+  venue: string
+  organizer: string
+  /** YYYY-MM-DD */
+  eventDate: string
+  registrationStart: string | null
+  registrationEnd: string
+  /** 須以 https:// 開頭 */
+  registrationUrl: string
+  description: string | null
+  /** 封面上傳後拿到的 fileUrl；null 由後端使用預設圖 */
+  coverUrl: string | null
+  /** 組別名稱，例如「挑戰組」 */
+  divisionName: string | null
+  /** 距離（km，> 0） */
+  distanceKm: number
+  /** 報名費（NT$，>= 0） */
+  feeNtd: number | null
+  /** 起跑時間 HH:mm */
+  startTime: string | null
+}
+
+/** 後端規格：後台單一活動（components.schemas.AdminEventDetail） */
+export interface AdminEventDetail extends AdminEventInput {
+  id: number
   status: EventStatus
   source: EventSource
+  /** 爬取來源網站名稱，例如「運動筆記」；手動新增是 null */
   sourceName: string | null
+  sourceUrl: string | null
   submittedAt: string | null
   publishedAt: string | null
   updatedAt: string
   updatedBy: string | null
 }
 
-export type AdminEventPayload = Pick<
-  AdminEventDetail,
-  | 'name'
-  | 'category'
-  | 'county'
-  | 'district'
-  | 'venue'
-  | 'organizer'
-  | 'eventDate'
-  | 'registrationStart'
-  | 'registrationEnd'
-  | 'registrationUrl'
-  | 'description'
-  | 'coverUrl'
-  | 'divisions'
->
+/** 後端規格：變更活動狀態（PATCH /admin/events/{id}/status）回傳的資料 */
+export interface EventStatusResult {
+  id: number
+  status: EventStatus
+  publishedAt: string | null
+}
+
+/** 後端規格：封面上傳網址（POST /admin/uploads/event-cover）；uploadUrl 300 秒後失效 */
+export interface CoverUploadTicket {
+  uploadUrl: string
+  fileUrl: string
+  expiresIn: number
+}
 
 /** 後端規格：手動爬取（POST /admin/crawl-jobs）的結果 */
 export interface CrawlJobResult {
   jobId: string | null
-  status: CrawlJobStatus
+  status: CrawlStatus
   summary: {
     /** 抓到幾筆 */
     fetchedCount: number
@@ -331,6 +370,7 @@ export interface CrawlJobResult {
   skippedEvents: Record<string, unknown>[]
 }
 
+/** 後端規格：後台會員列表的一筆 */
 export interface AdminUserRow {
   id: number
   nickname: string

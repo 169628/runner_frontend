@@ -13,9 +13,10 @@ import type { EventSummary } from '@/types'
 const props = defineProps<{ event: EventSummary }>()
 
 // 組別距離四捨五入成整數標籤，例如 21.0975 → '21K'
-const distances = computed(() => {
-  return props.event.distancesKm.map((km) => `${Math.round(km)}K`)
-})
+const distanceLabel = computed(() => `${Math.round(props.event.distanceKm)}K`)
+
+// 地點：鄉鎮區可能沒有資料，只顯示縣市
+const place = computed(() => [props.event.county, props.event.district].filter(Boolean).join(' · '))
 </script>
 
 <template>
@@ -42,13 +43,11 @@ const distances = computed(() => {
       <h3 class="font-heading text-xl font-bold text-ink group-hover:text-accent">{{ event.name }}</h3>
       <p class="flex items-center gap-1.5 text-[13px] text-text-lo">
         <MapPin class="size-3.5" />
-        {{ event.county }} · {{ event.district }}
+        {{ place }}
       </p>
       <div class="h-px bg-line" />
       <div class="flex items-center justify-between gap-2">
-        <div class="flex gap-1.5">
-          <span v-for="d in distances" :key="d" class="chip">{{ d }}</span>
-        </div>
+        <span class="chip">{{ distanceLabel }}</span>
         <span class="text-xs whitespace-nowrap text-text-lo">報名至 {{ formatMonthDay(event.registrationEnd) }}</span>
       </div>
     </div>

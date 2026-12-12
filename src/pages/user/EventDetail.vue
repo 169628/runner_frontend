@@ -37,14 +37,14 @@ watch(
 
 const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六']
 
-/** 封面上的日期：2026.11.16（日）06:00 起跑（以第一個組別的起跑時間為準） */
+/** 封面上的日期：2026.11.16（日）06:00 起跑（沒有起跑時間就只顯示日期） */
 const heroDate = computed(() => {
   if (!event.value) return ''
 
   const d = dayjs(event.value.eventDate)
   const date = formatDate(d.toDate())
   const weekday = WEEKDAY[d.day()]
-  const startTime = event.value.divisions[0]?.startTime
+  const startTime = event.value.startTime
   const startText = startTime ? `${startTime} 起跑` : ''
 
   return `${date}（${weekday}）${startText}`
@@ -53,7 +53,7 @@ const heroDate = computed(() => {
 /** 活動簡介依換行切成段落，空白行不顯示 */
 const paragraphs = computed(() => {
   if (!event.value) return []
-  return event.value.description.split(/\n+/).filter(Boolean)
+  return (event.value.description ?? '').split(/\n+/).filter(Boolean)
 })
 
 /**
@@ -72,7 +72,14 @@ const infoRows = computed(() => {
 
   const rows = [
     { icon: Calendar, label: '活動日期', value: formatDateLong(e.eventDate) },
-    { icon: CalendarClock, label: '報名期間', value: `${formatDate(e.registrationStart)} – ${formatDate(e.registrationEnd)}` },
+    {
+      icon: CalendarClock,
+      label: '報名期間',
+      // 沒有報名開始日期（爬取來的賽事常見）就只顯示截止日
+      value: e.registrationStart
+        ? `${formatDate(e.registrationStart)} – ${formatDate(e.registrationEnd)}`
+        : `至 ${formatDate(e.registrationEnd)}`,
+    },
     { icon: MapPin, label: '集合地點', value: e.venue },
     { icon: Building2, label: '主辦單位', value: e.organizer },
   ]
@@ -111,7 +118,7 @@ const infoRows = computed(() => {
           <h1 class="mt-4 font-heading text-[30px] font-bold text-white lg:mt-5 lg:text-5xl">{{ event.name }}</h1>
           <div class="mt-4 flex flex-col gap-2 text-[15px] text-white/90 lg:flex-row lg:gap-7">
             <span class="flex items-center gap-2"><Calendar class="size-4" />{{ heroDate }}</span>
-            <span class="flex items-center gap-2"><MapPin class="size-4" />{{ event.county }}{{ event.district }} · {{ event.venue }}</span>
+            <span class="flex items-center gap-2"><MapPin class="size-4" />{{ event.county }}{{ event.district ?? '' }} · {{ event.venue }}</span>
           </div>
         </div>
       </section>
@@ -133,11 +140,12 @@ const infoRows = computed(() => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="d in event.divisions" :key="d.name" class="border-t border-line text-[15px]">
-                  <td class="px-6 py-4 font-bold text-ink">{{ d.name }}</td>
-                  <td class="px-6 py-4 font-display text-ink-2">{{ formatKm(d.distanceKm) }}</td>
-                  <td class="px-6 py-4 font-display text-ink-2">{{ d.startTime }}</td>
-                  <td class="px-6 py-4 font-display text-ink-2">{{ formatCurrency(d.feeNtd) }}</td>
+                <!-- 後端一場賽事只有一個組別；沒有資料的欄位顯示「—」 -->
+                <tr class="border-t border-line text-[15px]">
+                  <td class="px-6 py-4 font-bold text-ink">{{ event.divisionName || CATEGORY_LABEL[event.category] }}</td>
+                  <td class="px-6 py-4 font-display text-ink-2">{{ formatKm(event.distanceKm) }}</td>
+                  <td class="px-6 py-4 font-display text-ink-2">{{ event.startTime || '—' }}</td>
+                  <td class="px-6 py-4 font-display text-ink-2">{{ event.feeNtd === null ? '—' : formatCurrency(event.feeNtd) }}</td>
                 </tr>
               </tbody>
             </table>

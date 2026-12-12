@@ -85,7 +85,11 @@ export const users: MockUser[] = [
   }),
 ]
 
-type EventSeed = Omit<AdminEventDetail, 'sourceName' | 'submittedAt' | 'publishedAt' | 'updatedBy'> & Partial<AdminEventDetail>
+/** 假資料庫裡的活動：跟後台 API 的格式相同（一場活動只有一個組別） */
+export type MockEvent = AdminEventDetail
+
+type EventSeed = Omit<MockEvent, 'sourceName' | 'sourceUrl' | 'submittedAt' | 'publishedAt' | 'updatedBy'> &
+  Partial<MockEvent>
 
 /**
  * 建立一筆活動資料，依來源與狀態自動補上這幾個欄位（有傳的話以傳入的為準）：
@@ -93,12 +97,13 @@ type EventSeed = Omit<AdminEventDetail, 'sourceName' | 'submittedAt' | 'publishe
  * 2. 爬取來的：來源網站為運動筆記，送審時間 = 更新時間
  * 3. 已發布或已下架的才有發布時間
  */
-function ev(e: EventSeed): AdminEventDetail {
+function ev(e: EventSeed): MockEvent {
   const isManual = e.source === 'MANUAL'
   const wasPublished = e.status === 'PUBLISHED' || e.status === 'CLOSED'
 
   return {
     sourceName: isManual ? null : '運動筆記',
+    sourceUrl: isManual ? null : 'https://running.biji.co/',
     submittedAt: isManual ? null : e.updatedAt,
     publishedAt: wasPublished ? e.updatedAt : null,
     updatedBy: isManual ? '林管理' : null,
@@ -107,7 +112,7 @@ function ev(e: EventSeed): AdminEventDetail {
 }
 
 // 活動：涵蓋待審核、已發布、已棄用、已下架各種狀態
-export const events: AdminEventDetail[] = [
+export const events: MockEvent[] = [
   ev({
     id: 128,
     name: '日月潭環湖半程馬拉松',
@@ -123,11 +128,10 @@ export const events: AdminEventDetail[] = [
     description:
       '沿著日月潭環湖公路奔跑，晨光從水社大山後升起，湖面由深藍漸轉為金色。賽道全程封路，沿途經過向山、玄奘寺與伊達邵，起伏適中，適合想挑戰個人最佳成績的跑者。\n\n大會提供完賽獎牌、晶片計時與沿途補給站，終點設有休息區與寄物服務。',
     coverUrl: img('cover-sunrise'),
-    divisions: [
-      { name: '半程馬拉松', distanceKm: 21.0975, startTime: '06:00', feeNtd: 1200 },
-      { name: '挑戰組', distanceKm: 10, startTime: '06:30', feeNtd: 900 },
-      { name: '健康組', distanceKm: 5, startTime: '07:00', feeNtd: 700 },
-    ],
+    divisionName: '半程馬拉松',
+    distanceKm: 21.0975,
+    startTime: '06:00',
+    feeNtd: 1200,
     status: 'PUBLISHED',
     source: 'MANUAL',
     updatedAt: '2026-10-02T11:15:00+08:00',
@@ -146,11 +150,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.taroko-marathon.tw',
     description: '穿越立霧溪峽谷與燕子口，在大理石峭壁間奔跑，是全台最具代表性的峽谷賽道。',
     coverUrl: img('cover-mist'),
-    divisions: [
-      { name: '全程馬拉松', distanceKm: 42.195, startTime: '05:30', feeNtd: 1500 },
-      { name: '半程馬拉松', distanceKm: 21.0975, startTime: '06:00', feeNtd: 1200 },
-      { name: '挑戰組', distanceKm: 12, startTime: '06:30', feeNtd: 900 },
-    ],
+    divisionName: '全程馬拉松',
+    distanceKm: 42.195,
+    startTime: '05:30',
+    feeNtd: 1500,
     status: 'PUBLISHED',
     source: 'MANUAL',
     updatedAt: '2026-09-28T09:30:00+08:00',
@@ -169,10 +172,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.kh-harbor-run.tw',
     description: '從駁二出發沿著港灣夜景奔跑，經過高雄流行音樂中心與輕軌沿線。',
     coverUrl: img('cover-runners'),
-    divisions: [
-      { name: '挑戰組', distanceKm: 10, startTime: '18:30', feeNtd: 800 },
-      { name: '休閒組', distanceKm: 5, startTime: '18:45', feeNtd: 600 },
-    ],
+    divisionName: '挑戰組',
+    distanceKm: 10,
+    startTime: '18:30',
+    feeNtd: 800,
     status: 'PUBLISHED',
     source: 'SCHEDULED_CRAWL',
     updatedAt: '2026-10-06T10:12:00+08:00',
@@ -191,10 +194,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.yangmingshan-trail.tw',
     description: '穿越擎天崗草原與冷水坑步道，累積爬升約 1,100 公尺。',
     coverUrl: img('cover-city-night'),
-    divisions: [
-      { name: '挑戰組', distanceKm: 25, startTime: '06:00', feeNtd: 1400 },
-      { name: '體驗組', distanceKm: 12, startTime: '06:30', feeNtd: 1000 },
-    ],
+    divisionName: '挑戰組',
+    distanceKm: 25,
+    startTime: '06:00',
+    feeNtd: 1400,
     status: 'PUBLISHED',
     source: 'MANUAL',
     updatedAt: '2026-09-25T15:00:00+08:00',
@@ -213,10 +216,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.taichung-flora-run.tw',
     description: '在花博園區與后豐鐵馬道間穿梭，賽道平坦，適合親子同行。',
     coverUrl: img('cover-meadow'),
-    divisions: [
-      { name: '挑戰組', distanceKm: 10, startTime: '07:00', feeNtd: 700 },
-      { name: '親子組', distanceKm: 3, startTime: '07:30', feeNtd: 500 },
-    ],
+    divisionName: '挑戰組',
+    distanceKm: 10,
+    startTime: '07:00',
+    feeNtd: 700,
     status: 'PUBLISHED',
     source: 'MANUAL',
     updatedAt: '2026-09-22T10:00:00+08:00',
@@ -235,10 +238,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.taipeimarathon.org.tw',
     description: '國際認證的城市馬拉松，路線行經仁愛路、中山北路與河濱公園。',
     coverUrl: img('cover-cliffs'),
-    divisions: [
-      { name: '全程馬拉松', distanceKm: 42.195, startTime: '06:30', feeNtd: 1600 },
-      { name: '半程馬拉松', distanceKm: 21.0975, startTime: '06:40', feeNtd: 1300 },
-    ],
+    divisionName: '全程馬拉松',
+    distanceKm: 42.195,
+    startTime: '06:30',
+    feeNtd: 1600,
     status: 'PUBLISHED',
     source: 'MANUAL',
     updatedAt: '2026-09-20T10:00:00+08:00',
@@ -257,11 +260,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.chishang-run.tw',
     description: '在金黃稻浪與中央山脈間奔跑，伯朗大道是全程最美的一段。',
     coverUrl: img('cover-meadow'),
-    divisions: [
-      { name: '全程馬拉松', distanceKm: 42.195, startTime: '05:30', feeNtd: 1400 },
-      { name: '半程馬拉松', distanceKm: 21.0975, startTime: '06:00', feeNtd: 1100 },
-      { name: '休閒組', distanceKm: 10, startTime: '06:30', feeNtd: 800 },
-    ],
+    divisionName: '全程馬拉松',
+    distanceKm: 42.195,
+    startTime: '05:30',
+    feeNtd: 1400,
     status: 'PUBLISHED',
     source: 'MANUAL',
     updatedAt: '2026-09-18T10:00:00+08:00',
@@ -280,7 +282,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.daxi-relay.tw',
     description: '4 人一隊，每棒 5 公里，沿著大漢溪河濱自行車道接力。',
     coverUrl: img('cover-runners'),
-    divisions: [{ name: '4 人接力', distanceKm: 20, startTime: '07:00', feeNtd: 2400 }],
+    divisionName: '4 人接力',
+    distanceKm: 20,
+    startTime: '07:00',
+    feeNtd: 2400,
     status: 'PUBLISHED',
     source: 'MANUAL',
     updatedAt: '2026-10-01T10:00:00+08:00',
@@ -299,10 +304,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.tamsui-sunset-run.tw',
     description: '傍晚從漁人碼頭出發，沿淡水河岸迎著夕陽回到終點。',
     coverUrl: img('cover-mist'),
-    divisions: [
-      { name: '挑戰組', distanceKm: 10, startTime: '16:00', feeNtd: 800 },
-      { name: '休閒組', distanceKm: 5, startTime: '16:15', feeNtd: 600 },
-    ],
+    divisionName: '挑戰組',
+    distanceKm: 10,
+    startTime: '16:00',
+    feeNtd: 800,
     status: 'PUBLISHED',
     source: 'MANUAL',
     updatedAt: '2026-10-10T10:00:00+08:00',
@@ -321,10 +326,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.hengchun-ultra.tw',
     description: '環繞恆春半島海岸線，途經關山、龍磐草原與佳樂水。',
     coverUrl: img('cover-cliffs'),
-    divisions: [
-      { name: '超級馬拉松', distanceKm: 50, startTime: '04:30', feeNtd: 2200 },
-      { name: '半程馬拉松', distanceKm: 21.0975, startTime: '06:00', feeNtd: 1200 },
-    ],
+    divisionName: '超級馬拉松',
+    distanceKm: 50,
+    startTime: '04:30',
+    feeNtd: 2200,
     status: 'PUBLISHED',
     source: 'MANUAL',
     updatedAt: '2026-09-10T10:00:00+08:00',
@@ -343,10 +348,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.dongshanriver-run.tw/register',
     description: '沿著冬山河自行車道奔跑，途經親水公園與利澤簡橋，全程平坦，適合初次參賽與親子同行的跑者。',
     coverUrl: img('cover-runners'),
-    divisions: [
-      { name: '挑戰組', distanceKm: 10, startTime: '07:00', feeNtd: 800 },
-      { name: '休閒組', distanceKm: 5, startTime: '07:20', feeNtd: 600 },
-    ],
+    divisionName: '挑戰組',
+    distanceKm: 10,
+    startTime: '07:00',
+    feeNtd: 800,
     status: 'PENDING',
     source: 'SCHEDULED_CRAWL',
     updatedAt: '2026-10-09T03:02:00+08:00',
@@ -365,7 +370,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.alishan-trail.tw',
     description: '在雲海與神木之間奔跑，賽道包含步道與林道。',
     coverUrl: img('cover-city-night'),
-    divisions: [{ name: '挑戰組', distanceKm: 21, startTime: '06:00', feeNtd: 1300 }],
+    divisionName: '挑戰組',
+    distanceKm: 21,
+    startTime: '06:00',
+    feeNtd: 1300,
     status: 'PENDING',
     source: 'SCHEDULED_CRAWL',
     updatedAt: '2026-10-09T03:02:00+08:00',
@@ -384,7 +392,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.hsinchu-morning-run.tw',
     description: '清晨在十八尖山的林蔭步道間慢跑。',
     coverUrl: img('cover-meadow'),
-    divisions: [{ name: '休閒組', distanceKm: 6, startTime: '06:30', feeNtd: 400 }],
+    divisionName: '休閒組',
+    distanceKm: 6,
+    startTime: '06:30',
+    feeNtd: 400,
     status: 'PENDING',
     source: 'MANUAL_CRAWL',
     updatedAt: '2026-10-08T16:40:00+08:00',
@@ -403,7 +414,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.penghu-marathon.tw',
     description: '跑過澎湖跨海大橋，在海風與玄武岩地景中完賽。',
     coverUrl: img('cover-cliffs'),
-    divisions: [{ name: '半程馬拉松', distanceKm: 21.0975, startTime: '06:00', feeNtd: 1200 }],
+    divisionName: '半程馬拉松',
+    distanceKm: 21.0975,
+    startTime: '06:00',
+    feeNtd: 1200,
     status: 'PENDING',
     source: 'SCHEDULED_CRAWL',
     updatedAt: '2026-10-08T03:00:00+08:00',
@@ -422,7 +436,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.tainan-night-run.tw',
     description: '夜晚穿梭府城古蹟。',
     coverUrl: img('cover-cliffs'),
-    divisions: [{ name: '休閒組', distanceKm: 5, startTime: '19:00', feeNtd: 500 }],
+    divisionName: '休閒組',
+    distanceKm: 5,
+    startTime: '19:00',
+    feeNtd: 500,
     status: 'REJECTED',
     source: 'SCHEDULED_CRAWL',
     updatedAt: '2026-10-07T14:22:00+08:00',
@@ -441,7 +458,10 @@ export const events: AdminEventDetail[] = [
     registrationUrl: 'https://www.kenting-coast-run.tw',
     description: '沿著墾丁海岸線奔跑。',
     coverUrl: img('hero-trail'),
-    divisions: [{ name: '挑戰組', distanceKm: 10, startTime: '06:30', feeNtd: 800 }],
+    divisionName: '挑戰組',
+    distanceKm: 10,
+    startTime: '06:30',
+    feeNtd: 800,
     status: 'CLOSED',
     source: 'MANUAL_CRAWL',
     updatedAt: '2026-10-05T10:00:00+08:00',

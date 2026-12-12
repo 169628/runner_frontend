@@ -26,6 +26,14 @@ export function login(body: { email: string; password: string }) {
 }
 
 /**
+ * 登出（POST /auth/logout，後端已完成）
+ * 後端會讓這個會員所有已發出的 token 立即失效（其他裝置也會被登出）；前端另外清掉自己存的 token
+ */
+export function logout() {
+  return request.post('/auth/logout')
+}
+
+/**
  * Google 登入 / 註冊（POST /auth/google）
  * 用 Google 導回來的 authorization code 換取我們的 token；第一次用 Google 登入會自動建立帳號
  * 回傳的 user 只有 nickname、email、role、hasOauth，完整的使用者資料要再打 GET /me

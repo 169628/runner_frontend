@@ -98,8 +98,8 @@ async function submitPassword({ currentPassword, newPassword }: PasswordPayload)
 
 // ---------- 登出 / 刪除帳號 ----------
 
-function logout() {
-  store.logout()
+async function logout() {
+  await store.logout()
   router.replace({ name: 'login' })
 }
 

@@ -118,8 +118,13 @@ async function close(row: AdminEventRow) {
   const confirmed = await swalHandler.confirm(`確定要下架「${row.name}」？`, '下架後前台活動列表將不再顯示此活動。', '下架')
   if (!confirmed) return
 
-  await updateEventStatus(row.id, 'CLOSED')
-  swalHandler.success('已下架')
+  try {
+    await updateEventStatus(row.id, 'CLOSED')
+    swalHandler.success('已下架')
+  } catch (err) {
+    // 409 INVALID_STATUS_TRANSITION：可能已被其他管理員處理，重新載入列表看最新狀態
+    swalHandler.error(err instanceof ApiError ? err.message : '下架失敗')
+  }
   load()
 }
 
@@ -136,9 +141,11 @@ async function confirmDelete() {
   try {
     await deleteEvent(deleting.value.id)
     swalHandler.success('活動已刪除')
+  } catch (err) {
+    swalHandler.error(err instanceof ApiError ? err.message : '刪除失敗')
+  } finally {
     deleting.value = null
     load()
-  } finally {
     deleteLoading.value = false
   }
 }

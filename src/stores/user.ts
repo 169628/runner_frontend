@@ -150,9 +150,18 @@ export const useUserStore = defineStore('currentUser', () => {
     tempPassword.value = null
   }
 
-  /** 登出：後端沒有登出 API（JWT 無狀態），清掉前端的 token 就等於登出 */
-  function logout() {
-    clear()
+  /**
+   * 登出：先請後端讓 token 失效，再清掉前端的登入狀態
+   * 後端失敗（token 已失效、連不上）也照樣清除，不能讓使用者登出不了
+   */
+  async function logout() {
+    try {
+      await api.logout()
+    } catch {
+      /* 忽略：前端一樣會清除登入狀態 */
+    } finally {
+      clear()
+    }
   }
 
   return {
