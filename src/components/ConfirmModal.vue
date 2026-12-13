@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 // icon
-import { TriangleAlert } from 'lucide-vue-next'
+import { LoaderCircle, TriangleAlert } from 'lucide-vue-next'
 import BaseModal from './BaseModal.vue'
 
 // 確認彈窗（例如刪除前再確認一次）：圖示 + 標題 + 說明 + 取消 / 確認按鈕
@@ -52,7 +52,8 @@ const emit = defineEmits<{ close: []; confirm: [] }>()
         :disabled="loading"
         @click="emit('confirm')"
       >
-        <component :is="confirmIcon" v-if="confirmIcon" class="size-4" />
+        <LoaderCircle v-if="loading" class="size-4 animate-spin" />
+        <component :is="confirmIcon" v-else-if="confirmIcon" class="size-4" />
         {{ loading ? '處理中…' : confirmLabel }}
       </button>
     </div>

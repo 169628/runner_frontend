@@ -148,6 +148,7 @@ export interface EventListMeta extends PageMeta {
   categoryCounts: Record<EventCategory, number>
 }
 
+/** 後端規格：依訓練能力推薦賽事距離（GET /me/race-recommendation） */
 export interface RaceRecommendation {
   distanceBuckets: DistanceBucket[]
   basis: { weeks: number; avgWeeklyKm: number; longestRunKm: number }
@@ -220,8 +221,17 @@ export interface Training {
   paceSecPerKm: number | null
   avgHeartRate: number | null
   caloriesKcal: number
-  quality: 'VALID' | 'FILTERED'
+  /** 後端規格：目前只會回 VALID（不合格的紀錄已在後端濾掉） */
+  quality: 'VALID'
 }
+
+/** 後端規格：健康分析的成就種類 */
+export type AchievementKey =
+  | 'MAX_DAILY_STEPS'
+  | 'STREAK_DAYS'
+  | 'TOTAL_DISTANCE'
+  | 'TRAINING_CONSISTENCY'
+  | 'WEEKLY_PROGRESSION'
 
 export interface HealthAnalysis {
   range: HealthRange
@@ -240,7 +250,7 @@ export interface HealthAnalysis {
   achievements: {
     unlocked: number
     total: number
-    items: { key: string; title: string; value: string; unlocked: boolean }[]
+    items: { key: AchievementKey; title: string; value: string; unlocked: boolean }[]
   }
   trainings: Training[]
 }

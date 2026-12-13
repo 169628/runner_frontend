@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import dayjs from 'dayjs'
 // icon
 import { ArrowLeft, Building2, Calendar, CalendarClock, ExternalLink, MapPin } from 'lucide-vue-next'
+import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { ApiError, getEvent } from '@/api'
 // 分類中文對照
@@ -101,7 +102,10 @@ const infoRows = computed(() => {
       <RouterLink to="/events" class="btn btn-primary mt-6 h-11 px-6">回到活動探索</RouterLink>
     </div>
 
-    <div v-else-if="!event" class="mt-5 h-[420px] animate-pulse rounded-[28px] bg-surface-2" />
+    <div v-else-if="!event" class="relative mt-5 h-[420px] rounded-[28px]">
+      <div class="absolute inset-0 animate-pulse rounded-[28px] bg-surface-2" />
+      <LoadingSpinner label="正在載入賽事資訊…" class="absolute inset-0" />
+    </div>
 
     <template v-else>
       <!-- Hero -->

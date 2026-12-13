@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 // icon
-import { Check, CircleAlert, Lock, LogOut, Trash2 } from 'lucide-vue-next'
+import { Check, CircleAlert, LoaderCircle, Lock, LogOut, Trash2 } from 'lucide-vue-next'
 // 自製元件
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import GoogleIcon from '@/components/GoogleIcon.vue'
@@ -174,14 +174,16 @@ async function confirmDelete() {
         <div class="min-w-0">
           <h2 class="text-base font-bold text-ink">Google 帳號</h2>
           <p class="mt-1 text-[13px] leading-relaxed text-text-lo">
-            <template v-if="user.google.linked">已綁定 Google 帳號，訓練紀錄將用於「健康分析」與活動列表的「依訓練能力找賽事」。</template>
+            <template v-if="user.google.linked && user.google.needsReauth">Google 授權已失效，請重新授權才能繼續使用「健康分析」。</template>
+            <template v-else-if="user.google.linked">已綁定 Google 帳號，訓練紀錄將用於「健康分析」與活動列表的「依訓練能力找賽事」。</template>
             <template v-else>綁定後可讀取你的訓練紀錄，開放「健康分析」與活動列表的「依訓練能力找賽事」。</template>
           </p>
         </div>
       </div>
-      <StatusBadge v-if="user.google.linked" :dot="false" class="self-start !px-3.5 !py-2 !text-[13px] sm:self-center"><Check class="size-3.5" />已綁定</StatusBadge>
+      <StatusBadge v-if="user.google.linked && !user.google.needsReauth" :dot="false" class="self-start !px-3.5 !py-2 !text-[13px] sm:self-center"><Check class="size-3.5" />已綁定</StatusBadge>
+      <!-- 沒綁定，或授權失效要重新授權：都是用 Google 帳號再綁定一次 -->
       <button v-else type="button" class="btn btn-dark h-10 shrink-0 px-5" :disabled="binding" @click="bindGoogle">
-        <GoogleIcon class="size-4" />{{ binding ? '前往 Google…' : '綁定 Google 帳號' }}
+        <LoaderCircle v-if="binding" class="size-4 animate-spin" /><GoogleIcon v-else class="size-4" />{{ binding ? '前往 Google…' : user.google.linked ? '重新授權 Google' : '綁定 Google 帳號' }}
       </button>
     </section>
 

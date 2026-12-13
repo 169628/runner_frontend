@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import { CalendarDays, ClipboardCheck, Users } from 'lucide-vue-next'
 // 自製元件
 import AdminPageHeader from '@/components/AdminPageHeader.vue'
+import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import SourceTag from '@/components/SourceTag.vue'
 import { getOverview } from '@/api'
 // 日期格式化
@@ -75,8 +76,9 @@ function logTag(log: CrawlLog) {
 <template>
   <AdminPageHeader :crumbs="[{ label: '管理後台' }, { label: '總覽' }]" title="總覽" />
 
-  <div v-if="!data" class="mt-8 grid gap-4 md:grid-cols-3">
+  <div v-if="!data" class="relative mt-8 grid gap-4 md:grid-cols-3">
     <div v-for="i in 3" :key="i" class="h-[178px] animate-pulse rounded-[20px] bg-surface-2" />
+    <LoadingSpinner label="正在載入總覽…" class="absolute inset-0" />
   </div>
 
   <template v-else>

@@ -12,10 +12,18 @@ import { USE_MOCK } from '@/api/request'
 export const GOOGLE_CLIENT_ID = import.meta.env.GOOGLE_CLIENT_ID ?? ''
 
 /**
- * 要求的權限
- * 健康分析需要的健康資料 scope 後端還沒提供，確定後加在這裡（登入與綁定都會用到）
+ * 要求的權限（登入與綁定都會用到）
+ * 1. openid、email、profile：登入 / 綁定必要
+ * 2. fitness.*：健康分析（GET /me/health-analysis）要讀 Google Fitness 的活動、位置、心率，少了會回 403 GOOGLE_SCOPE_REQUIRED
  */
-const GOOGLE_SCOPES = ['openid', 'email', 'profile']
+const GOOGLE_SCOPES = [
+  'openid',
+  'email',
+  'profile',
+  'https://www.googleapis.com/auth/fitness.activity.read',
+  'https://www.googleapis.com/auth/fitness.location.read',
+  'https://www.googleapis.com/auth/fitness.heart_rate.read',
+]
 
 /** Google 導回前端的網址 */
 export const GOOGLE_REDIRECT_URI = `${window.location.origin}/auth/callback`

@@ -2,7 +2,7 @@
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 // icon
-import { ArrowRight, CircleAlert, Info, Mail } from 'lucide-vue-next'
+import { ArrowRight, CircleAlert, LoaderCircle, Info, Mail } from 'lucide-vue-next'
 import AuthShell from '@/components/AuthShell.vue'
 import AuthTabs from '@/components/AuthTabs.vue'
 // 自製 google 按鈕元件與 password 輸入元件
@@ -90,7 +90,8 @@ function fillDemo(account: (typeof demoAccounts)[number]) {
 
       <button type="submit" class="btn btn-primary mt-7 h-[52px] text-base" :disabled="loading">
         {{ loading ? '登入中…' : '登入' }}
-        <ArrowRight v-if="!loading" class="size-[18px]" />
+        <LoaderCircle v-if="loading" class="size-[18px] animate-spin" />
+        <ArrowRight v-else class="size-[18px]" />
       </button>
     </form>
 

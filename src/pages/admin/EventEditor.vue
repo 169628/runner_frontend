@@ -2,9 +2,10 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 // icon
-import { Ban, Calendar, Check, CircleAlert, ClipboardCheck, EyeOff, Globe, ImagePlus, Landmark, Link2, Lock, MapPin, Save, Send } from 'lucide-vue-next'
+import { Ban, Calendar, Check, CircleAlert, ClipboardCheck, EyeOff, Globe, ImagePlus, Landmark, Link2, LoaderCircle, Lock, MapPin, Save, Send } from 'lucide-vue-next'
 // 自製元件
 import AdminPageHeader from '@/components/AdminPageHeader.vue'
+import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import EventStatusBadge from '@/components/EventStatusBadge.vue'
 import SelectBox from '@/components/SelectBox.vue'
 import { ApiError, COVER_TYPES, createEvent, getAdminEvent, MAX_COVER_SIZE, updateEvent, updateEventStatus, uploadCover } from '@/api'
@@ -364,7 +365,10 @@ const sourceText = computed(() => {
     </template>
   </AdminPageHeader>
 
-  <div v-if="mode === 'loading'" class="mt-7 h-[720px] animate-pulse rounded-3xl bg-surface-2" />
+  <div v-if="mode === 'loading'" class="relative mt-7 h-[720px] rounded-3xl bg-surface-2">
+    <div class="absolute inset-0 animate-pulse rounded-3xl bg-surface-2" />
+    <LoadingSpinner label="正在載入活動資料…" class="absolute inset-0" />
+  </div>
 
   <div v-else class="mt-7 grid items-start gap-6 xl:grid-cols-[1fr_340px]">
     <!-- 活動內容 -->
@@ -479,7 +483,7 @@ const sourceText = computed(() => {
             :disabled="uploading"
             @click="fileInput?.click()"
           >
-            {{ uploading ? '上傳中…' : '更換' }}
+            <span class="flex items-center gap-1.5"><LoaderCircle v-if="uploading" class="size-3.5 animate-spin" />{{ uploading ? '上傳中…' : '更換' }}</span>
           </button>
         </div>
         <button
@@ -489,7 +493,8 @@ const sourceText = computed(() => {
           :disabled="!editable || uploading"
           @click="fileInput?.click()"
         >
-          <ImagePlus class="size-6 text-ink-2" />
+          <LoaderCircle v-if="uploading" class="size-6 animate-spin text-accent" />
+          <ImagePlus v-else class="size-6 text-ink-2" />
           <span class="rounded-full border border-line bg-surface px-3 py-1 text-xs font-semibold text-ink">{{ uploading ? '上傳中…' : '上傳封面' }}</span>
           <span class="text-xs text-ink-2">建議 1200×630，JPG / PNG，5MB 以內</span>
         </button>
@@ -504,7 +509,7 @@ const sourceText = computed(() => {
           <div class="flex justify-between"><dt class="text-ink-2">建立後狀態</dt><dd class="font-bold text-accent">已發布</dd></div>
         </dl>
         <button type="button" class="btn btn-primary mt-4 h-10 w-full" :disabled="!!busy || uploading" @click="create">
-          <Check class="size-4" />{{ busy ? '建立中…' : '建立並發布' }}
+          <LoaderCircle v-if="busy" class="size-4 animate-spin" /><Check v-else class="size-4" />{{ busy ? '建立中…' : '建立並發布' }}
         </button>
       </section>
 
@@ -524,7 +529,7 @@ const sourceText = computed(() => {
         </dl>
         <div class="mt-4 grid grid-cols-2 gap-2.5">
           <button type="button" class="btn h-10 border border-danger bg-surface text-danger hover:bg-heart-soft" :disabled="!!busy || uploading" @click="reject"><Ban class="size-4" />棄用</button>
-          <button type="button" class="btn btn-primary h-10" :disabled="!!busy || uploading" @click="publish"><Check class="size-4" />{{ busy === 'publish' ? '發布中…' : '通過並發布' }}</button>
+          <button type="button" class="btn btn-primary h-10" :disabled="!!busy || uploading" @click="publish"><LoaderCircle v-if="busy === 'publish'" class="size-4 animate-spin" /><Check v-else class="size-4" />{{ busy === 'publish' ? '發布中…' : '通過並發布' }}</button>
         </div>
       </section>
 
@@ -539,7 +544,7 @@ const sourceText = computed(() => {
         </dl>
         <div class="mt-4 grid grid-cols-2 gap-2.5">
           <button type="button" class="btn btn-outline h-10" :disabled="!!busy || uploading" @click="closeEvent"><EyeOff class="size-4" />下架</button>
-          <button type="button" class="btn btn-primary h-10" :disabled="!!busy || uploading" @click="save"><Save class="size-4" />{{ busy === 'save' ? '儲存中…' : '儲存變更' }}</button>
+          <button type="button" class="btn btn-primary h-10" :disabled="!!busy || uploading" @click="save"><LoaderCircle v-if="busy === 'save'" class="size-4 animate-spin" /><Save v-else class="size-4" />{{ busy === 'save' ? '儲存中…' : '儲存變更' }}</button>
         </div>
       </section>
 

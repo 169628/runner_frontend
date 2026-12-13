@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 // icon
 import { ArrowUpDown, ChevronDown, RotateCcw, Search, SearchX, SlidersHorizontal, X } from 'lucide-vue-next'
 // 自製元件
 import EventCard from '@/components/EventCard.vue'
 import EventFilters, { type EventFilterState } from '@/components/EventFilters.vue'
+import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import Pagination from '@/components/Pagination.vue'
 import { ApiError, getEvents, getRaceRecommendation } from '@/api'
 // 分類、距離中文對照
@@ -22,6 +24,7 @@ function emptyFilters(): EventFilterState {
 }
 
 const store = useUserStore()
+const router = useRouter()
 
 // ---------- 搜尋與篩選條件 ----------
 
@@ -106,11 +109,22 @@ async function recommend() {
     filters.value = { ...filters.value, distance: result.distanceBuckets }
     swalHandler.success('已依訓練能力套用距離', result.message)
   } catch (err) {
+    if (err instanceof ApiError && GOOGLE_ACTION_CODES.includes(err.code)) {
+      // 403 沒綁定或要重新授權：同步到 store，個人資料頁才會顯示「重新授權」按鈕
+      if (err.code !== 'GOOGLE_NOT_LINKED' && store.user) store.user.google.needsReauth = true
+      const go = await swalHandler.confirm(err.message, '要現在前往個人基本資料處理嗎？', '前往')
+      if (go) await router.push('/profile')
+      return
+    }
+    // 502 UPSTREAM_FITNESS_UNAVAILABLE、503 FITNESS_API_UNAVAILABLE 等：暫時性或系統設定問題，只提示訊息
     swalHandler.error(err instanceof ApiError ? err.message : '無法取得訓練資料')
   } finally {
     recommending.value = false
   }
 }
+
+/** 要使用者到個人資料頁綁定 / 重新授權 Google 的錯誤代碼 */
+const GOOGLE_ACTION_CODES = ['GOOGLE_NOT_LINKED', 'GOOGLE_REAUTH_REQUIRED', 'GOOGLE_SCOPE_REQUIRED']
 
 const total = computed(() => meta.value?.total ?? 0)
 
@@ -233,11 +247,13 @@ const emptyMessage = computed(() => {
           </label>
         </div>
 
-        <div v-if="loading && !list.length" class="mt-5 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+        <div v-if="loading && !list.length" class="relative mt-5 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
           <div v-for="i in 6" :key="i" class="h-[360px] animate-pulse rounded-[20px] bg-surface-2" />
+          <LoadingSpinner label="正在載入活動…" class="absolute inset-x-0 top-[130px]" />
         </div>
 
-        <div v-else-if="list.length" class="mt-5 grid gap-5 transition-opacity md:grid-cols-2 lg:gap-6 xl:grid-cols-3" :class="{ 'opacity-60': loading }">
+        <div v-else-if="list.length" class="relative mt-5 grid gap-5 md:grid-cols-2 lg:gap-6 xl:grid-cols-3">
+          <LoadingSpinner v-if="loading" overlay label="正在載入活動…" />
           <EventCard v-for="event in list" :key="event.id" :event="event" />
         </div>
 

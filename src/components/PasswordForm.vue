@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 // icon
-import { CircleAlert } from 'lucide-vue-next'
+import { CircleAlert, LoaderCircle } from 'lucide-vue-next'
 // 自製 password 輸入元件
 import PasswordInput from './PasswordInput.vue'
 import { ApiError } from '@/api'
@@ -101,6 +101,7 @@ async function onSubmit() {
 
     <div class="mt-8 flex justify-end">
       <button type="submit" class="btn btn-primary h-[46px] w-full px-7 sm:w-auto" :disabled="loading">
+        <LoaderCircle v-if="loading" class="size-[18px] animate-spin" />
         {{ loading ? '處理中…' : submitLabel }}
       </button>
     </div>

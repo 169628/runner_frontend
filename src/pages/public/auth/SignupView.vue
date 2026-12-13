@@ -2,7 +2,7 @@
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 // icon
-import { ArrowRight, CircleAlert, Mail, User } from 'lucide-vue-next'
+import { ArrowRight, CircleAlert, LoaderCircle, Mail, User } from 'lucide-vue-next'
 import AuthShell from '@/components/AuthShell.vue'
 import AuthTabs from '@/components/AuthTabs.vue'
 // 自製 google 按鈕元件與 password 輸入元件
@@ -108,7 +108,8 @@ async function onSubmit() {
       <p v-if="errors.form" class="field-error"><CircleAlert class="size-3.5" />{{ errors.form }}</p>
       <button type="submit" class="btn btn-primary mt-2 h-[52px] text-base" :disabled="loading">
         {{ loading ? '建立中…' : '建立帳號' }}
-        <ArrowRight v-if="!loading" class="size-[18px]" />
+        <LoaderCircle v-if="loading" class="size-[18px] animate-spin" />
+        <ArrowRight v-else class="size-[18px]" />
       </button>
     </form>
 

@@ -1,19 +1,24 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 // icon
-import { Activity, ArrowRight, Flame, Footprints, Info, Link, Lock, MapPin, Medal, Timer, TrendingUp, Trophy } from 'lucide-vue-next'
+import { Activity, ArrowRight, Flame, Footprints, Info, Link, LoaderCircle, Lock, MapPin, Medal, Timer, TrendingUp, Trophy } from 'lucide-vue-next'
 // 自製圖表元件與狀態標籤
 import BaseChart from '@/components/BaseChart.vue'
+import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { ApiError, getHealthAnalysis } from '@/api'
 // 跑量長條圖的 ECharts 設定
 import { weeklyMileageBarOption } from '@/chart/weeklyMileageBar'
 import { useUserStore } from '@/stores/user'
+import { GoogleOAuthConfigError, startGoogleAuth } from '@/utils/googleOAuth'
+import { swalHandler } from '@/utils/swalHandler'
 // 日期、配速格式化
 import { formatDateTime, formatPace, formatShortDateTime } from '@/utils/formatDateTime'
-import type { HealthAnalysis, HealthRange } from '@/types'
+import type { AchievementKey, HealthAnalysis, HealthRange } from '@/types'
 
 const store = useUserStore()
+const router = useRouter()
 
 // 右上角的統計區間切換
 const RANGES: { value: HealthRange; label: string }[] = [
@@ -26,29 +31,62 @@ const RANGES: { value: HealthRange; label: string }[] = [
 
 const range = ref<HealthRange>('8W')
 const data = ref<HealthAnalysis | null>(null)
-/** 沒綁定 Google（或 Google 授權失效）時顯示引導綁定的畫面 */
+/** 沒綁定 Google 時顯示引導綁定的畫面 */
 const notLinked = ref(!store.googleLinked)
+/**
+ * 已綁定但需要重新授權 Google（授權失效，或沒勾選健康資料權限）
+ * 個人資料頁看到的是「已綁定」，所以這裡要直接提供重新授權，不能叫使用者去綁定
+ */
+const reauthMessage = ref(store.user?.google.needsReauth ? 'Google 授權已失效，請重新授權 Google 帳號' : '')
+const reauthing = ref(false)
 const loading = ref(false)
+/** 第一次載入就失敗（Google 暫時連不上、後端沒設定）時顯示的錯誤訊息 */
+const loadError = ref('')
+
+async function load() {
+  // 沒綁定或要重新授權就不必打 API，一定會失敗
+  if (!store.googleLinked || reauthMessage.value) return
+
+  loading.value = true
+  loadError.value = ''
+  try {
+    data.value = await getHealthAnalysis(range.value)
+  } catch (err) {
+    const message = err instanceof ApiError ? err.message : '無法取得健康分析，請稍後再試'
+
+    if (err instanceof ApiError && err.code === 'GOOGLE_NOT_LINKED') {
+      notLinked.value = true
+    } else if (err instanceof ApiError && (err.code === 'GOOGLE_REAUTH_REQUIRED' || err.code === 'GOOGLE_SCOPE_REQUIRED')) {
+      // 後端已把帳號標記成需要重新授權，同步到 store，個人資料頁也會顯示「重新授權」
+      reauthMessage.value = message
+      if (store.user) store.user.google.needsReauth = true
+    } else if (data.value) {
+      // 已經有畫面（切換區間失敗）：保留舊資料，跳提示就好
+      swalHandler.error(message)
+    } else {
+      // 502 UPSTREAM_FITNESS_UNAVAILABLE、503 FITNESS_AUTH_NOT_CONFIGURED 等：是暫時性故障，不能當作沒綁定
+      loadError.value = message
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
+/** 重新授權：用同一個 Google 帳號再綁定一次，後端會換上新的授權並清除「需要重新授權」，完成後回到這一頁 */
+async function reauthorize() {
+  reauthing.value = true
+  try {
+    const callback = startGoogleAuth('BIND', '/health')
+    if (callback) await router.push(callback)
+  } catch (err) {
+    console.error('[Google 重新授權]', err)
+    swalHandler.error(err instanceof GoogleOAuthConfigError ? err.message : '無法前往 Google，請稍後再試')
+    reauthing.value = false
+  }
+}
 
 // 切換區間就重新取得資料；immediate: true 讓進入頁面時先載入一次
-watch(
-  range,
-  async (value) => {
-    // 沒綁定 Google 就不必打 API，一定會失敗
-    if (!store.googleLinked) return
-
-    loading.value = true
-    try {
-      data.value = await getHealthAnalysis(value)
-    } catch (err) {
-      // GOOGLE_ 開頭的錯誤（例如 GOOGLE_NOT_LINKED、Google 授權過期）都當作沒綁定處理
-      if (err instanceof ApiError && err.code.startsWith('GOOGLE_')) notLinked.value = true
-    } finally {
-      loading.value = false
-    }
-  },
-  { immediate: true },
-)
+watch(range, load, { immediate: true })
 
 /** 目前區間的中文，例如「8 週」 */
 const rangeLabel = computed(() => {
@@ -76,10 +114,12 @@ const kpis = computed(() => {
 })
 
 // 成就種類 → 圖示與底色（沒列到的成就在 template 中用預設的獎盃樣式）
-const ACHIEVEMENT_STYLE: Record<string, { icon: typeof Trophy; box: string }> = {
+const ACHIEVEMENT_STYLE: Partial<Record<AchievementKey, { icon: typeof Trophy; box: string }>> = {
   MAX_DAILY_STEPS: { icon: Trophy, box: 'bg-warn-soft text-warn' },
   STREAK_DAYS: { icon: Flame, box: 'bg-heart-soft text-heart' },
   TOTAL_DISTANCE: { icon: Medal, box: 'bg-accent-soft text-accent' },
+  TRAINING_CONSISTENCY: { icon: Activity, box: 'bg-accent-soft text-accent' },
+  WEEKLY_PROGRESSION: { icon: TrendingUp, box: 'bg-warn-soft text-warn' },
 }
 
 // 未綁定畫面右側「綁定後你可以看到」的功能介紹
@@ -120,10 +160,30 @@ const unboundFeatures = [
       </section>
     </template>
 
-    <div v-else-if="!data" class="flex flex-col gap-6">
+    <!-- 已綁定，但要重新授權 Google -->
+    <section v-else-if="reauthMessage" class="card mx-auto mt-10 flex max-w-xl flex-col items-center rounded-[28px] p-10 text-center">
+      <span class="flex size-14 items-center justify-center rounded-2xl bg-accent-soft text-accent"><Link class="size-6" /></span>
+      <h1 class="mt-6 font-heading text-2xl font-bold text-ink">需要重新授權 Google</h1>
+      <p class="mt-4 text-[15px] leading-[1.75] text-ink-2">{{ reauthMessage }}</p>
+      <p class="mt-2 text-[13px] leading-relaxed text-text-lo">在 Google 同意畫面請勾選讀取活動、位置與心率資料的權限。</p>
+      <button type="button" class="btn btn-primary mt-8 h-11 px-6" :disabled="reauthing" @click="reauthorize">
+        <LoaderCircle v-if="reauthing" class="size-4 animate-spin" />{{ reauthing ? '前往 Google…' : '重新授權 Google' }}
+      </button>
+    </section>
+
+    <!-- 載入失敗（Google 暫時連不上等） -->
+    <section v-else-if="loadError && !data" class="card mx-auto mt-10 flex max-w-xl flex-col items-center rounded-[28px] p-10 text-center">
+      <p class="text-[13px] font-semibold text-accent">健康分析</p>
+      <h1 class="mt-3 font-heading text-2xl font-bold text-ink">暫時無法取得健康資料</h1>
+      <p class="mt-4 text-[15px] leading-[1.75] text-ink-2">{{ loadError }}</p>
+      <button type="button" class="btn btn-primary mt-8 h-11 px-6" :disabled="loading" @click="load"><LoaderCircle v-if="loading" class="size-4 animate-spin" />{{ loading ? '載入中…' : '重新載入' }}</button>
+    </section>
+
+    <div v-else-if="!data" class="relative flex flex-col gap-6">
       <div class="h-24 w-2/3 animate-pulse rounded-2xl bg-surface-2" />
       <div class="h-[140px] animate-pulse rounded-[28px] bg-surface-2" />
       <div class="h-[160px] animate-pulse rounded-[20px] bg-surface-2" />
+      <LoadingSpinner label="正在分析你的訓練資料…" class="absolute inset-0" />
     </div>
 
     <template v-else>
@@ -153,7 +213,8 @@ const unboundFeatures = [
         </div>
       </div>
 
-      <div class="transition-opacity" :class="{ 'opacity-60': loading }">
+      <div class="relative">
+        <LoadingSpinner v-if="loading" overlay label="正在更新分析…" />
         <!-- 摘要 -->
         <section class="mt-8 grid gap-6 rounded-[28px] bg-ink px-7 py-7 text-white lg:grid-cols-[1fr_1.15fr_1.4fr] lg:gap-0 lg:px-9">
           <div class="lg:pr-8">
@@ -257,7 +318,7 @@ const unboundFeatures = [
                   <td class="py-5 font-display text-ink">{{ formatPace(t.paceSecPerKm) }}</td>
                   <td class="py-5 font-display text-heart-ink">{{ t.avgHeartRate ? `${t.avgHeartRate} bpm` : '—' }}</td>
                   <td class="py-5 font-display text-ink">{{ t.caloriesKcal }} kcal</td>
-                  <td class="py-5"><StatusBadge>{{ t.quality === 'VALID' ? '有效訓練' : '已篩除' }}</StatusBadge></td>
+                  <td class="py-5"><StatusBadge>有效訓練</StatusBadge></td>
                 </tr>
               </tbody>
             </table>

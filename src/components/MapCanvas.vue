@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 // icon
 import { Minus, Plus } from 'lucide-vue-next'
+import LoadingSpinner from './LoadingSpinner.vue'
 import type { RunRoute } from '@/types'
 import { GOOGLE_MAP_ID, GOOGLE_MAPS_API_KEY, loadGoogleMaps, onGoogleMapsAuthFailure } from '@/utils/googleMaps'
 
@@ -248,6 +249,7 @@ const end = computed(() => points.value[points.value.length - 1])
         class="pointer-events-none absolute inset-0 bg-[#EFEAE0] transition-opacity duration-300"
         :class="!mapReady ? 'opacity-100' : dimmed ? 'opacity-65' : 'opacity-0'"
       />
+      <LoadingSpinner v-if="!mapReady" label="地圖載入中…" class="pointer-events-none absolute inset-0" />
     </template>
 
     <!-- 靜態底圖（沒有金鑰或載入失敗時） -->

@@ -37,7 +37,10 @@ export function deleteAccount() {
 }
 
 /**
- * 依訓練能力推薦賽事距離（A13，需綁定 Google）
+ * 依訓練能力推薦賽事距離（GET /me/race-recommendation，後端已完成，需綁定 Google）
+ * 依近 8 個完整週的跑步紀錄推薦 1～2 個相鄰距離級距；有效跑步少於 3 筆時 distanceBuckets 是空陣列（仍回 200）
+ * 失敗代碼：403 GOOGLE_NOT_LINKED / GOOGLE_REAUTH_REQUIRED / GOOGLE_SCOPE_REQUIRED、
+ *          502 UPSTREAM_FITNESS_UNAVAILABLE、503 FITNESS_AUTH_NOT_CONFIGURED / FITNESS_API_UNAVAILABLE
  */
 export function getRaceRecommendation() {
   return request.get<ApiSuccess<RaceRecommendation>>('/me/race-recommendation').then((res) => res.data.data)

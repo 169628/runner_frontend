@@ -7,6 +7,7 @@ import { CloudOff, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2 } from 'lu
 import AdminPageHeader from '@/components/AdminPageHeader.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import EventStatusBadge from '@/components/EventStatusBadge.vue'
+import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import Pagination from '@/components/Pagination.vue'
 import PillSelect from '@/components/PillSelect.vue'
 import SourceTag from '@/components/SourceTag.vue'
@@ -231,8 +232,9 @@ async function crawl() {
   </div>
 
   <!-- 表格 -->
-  <div class="mt-6 overflow-x-auto rounded-[20px] border border-line bg-surface">
-    <table class="w-full min-w-[1000px] text-left text-sm transition-opacity" :class="{ 'opacity-60': loading }">
+  <div class="relative mt-6 overflow-x-auto rounded-[20px] border border-line bg-surface">
+    <LoadingSpinner v-if="loading && list.length" overlay label="正在載入活動…" />
+    <table class="w-full min-w-[1000px] text-left text-sm">
       <thead class="bg-paper text-xs text-ink-2">
         <tr>
           <th class="px-5 py-4 font-medium">活動</th>
@@ -280,7 +282,10 @@ async function crawl() {
             </div>
           </td>
         </tr>
-        <tr v-if="!list.length && !loading">
+        <tr v-if="loading && !list.length">
+          <td colspan="7" class="py-16"><LoadingSpinner label="正在載入活動…" /></td>
+        </tr>
+        <tr v-else-if="!list.length">
           <td colspan="7" class="py-16 text-center text-sm text-text-lo">沒有符合條件的活動</td>
         </tr>
       </tbody>
